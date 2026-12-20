@@ -5,6 +5,12 @@ const name = 'GamekitData413'
 const header = Uint8Array.from([...name].flatMap((char) => [char.charCodeAt(0), 0]))
 const legacyCrcHeader = Uint8Array.from([...'Lineage2Ver413'].flatMap((char) => [char.charCodeAt(0), 0]))
 export type GamekitCrcProfile = 'GamekitData413' | 'Lineage2Ver413'
+export type EncodeProgress = {
+  stage: 'compress' | 'encrypt' | 'checksum'
+  completed: number
+  total: number
+}
+export type ProgressListener = (progress: EncodeProgress) => void
 const cipherSize = 128
 const plainSize = 125
 const chunkSize = 124
@@ -185,8 +191,10 @@ export async function decodeGamekit413(data: Uint8Array): Promise<Uint8Array> {
 export async function encodeGamekit413(
   payload: Uint8Array,
   crcProfile: GamekitCrcProfile = 'GamekitData413',
+  onProgress?: ProgressListener,
 ): Promise<Uint8Array> {
   if (payload.length > MAX_BYTES) throw new Gamekit413Error('Payload exceeds 32 MiB.')
+  onProgress?.({ stage: 'compress', completed: 0, total: 0 })
   let compressed: Uint8Array
   try {
     compressed = await collect(
@@ -206,6 +214,8 @@ export async function encodeGamekit413(
   const end = header.length + blockCount * cipherSize
   const out = new Uint8Array(end + tailSize)
   out.set(header)
+  onProgress?.({ stage: 'encrypt', completed: 0, total: blockCount })
+  const step = Math.max(1, Math.ceil(blockCount / 100))
   const yieldTask = taskBudget()
   for (let pos = 0, dest = header.length; pos < outer.length; pos += chunkSize, dest += cipherSize) {
     const chunk = outer.subarray(pos, pos + chunkSize)
@@ -214,9 +224,13 @@ export async function encodeGamekit413(
     // The short final chunk is right-aligned in a 4-byte aligned slot.
     plain.set(chunk, plainSize - ((chunk.length + 3) & ~3))
     out.set(toBytes(rsa(fromBytes(plain), privateExponent), cipherSize), dest)
+    const completed = (dest - header.length) / cipherSize + 1
+    if (onProgress && (completed % step === 0 || completed === blockCount))
+      onProgress({ stage: 'encrypt', completed, total: blockCount })
     const pause = yieldTask()
     if (pause) await pause
   }
+  onProgress?.({ stage: 'checksum', completed: 0, total: 0 })
   new DataView(out.buffer).setUint32(end + 12, crc32(out.subarray(0, end), crcProfile), true)
   return out
 }

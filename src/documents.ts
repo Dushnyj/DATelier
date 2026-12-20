@@ -6,7 +6,25 @@ import {
   encodeGamekit413,
   isGamekit413,
   type GamekitCrcProfile,
+  type ProgressListener,
 } from './gamekit413.ts'
+import {
+  getStructuredProfile,
+  isStructuredProfile,
+  structuredProfiles,
+  type StructuredProfileId,
+} from './structuredProfiles.ts'
+import { readStructuredTable, type StructuredRow } from './structuredTable.ts'
+import {
+  MAX_STRUCTURED_PROJECT_BYTES,
+  makeStructuredFile,
+  parseStructuredDat,
+  parseStructuredProject,
+  parseStructuredTsv,
+  structuredTsvPrefix,
+  type StructuredDocumentFile,
+} from './structuredDocuments.ts'
+export type { StructuredDocumentFile } from './structuredDocuments.ts'
 import { readTextTable, writeTextTable, validateTextRows, type TextRow } from './textTable.ts'
 import {
   getTextProfile,
@@ -28,20 +46,31 @@ export type TextDocumentFile = {
   crcProfile?: GamekitCrcProfile
   original?: Uint8Array
 }
-export type EditableDocument = DocumentFile | TextDocumentFile
+export type EditableDocument = DocumentFile | TextDocumentFile | StructuredDocumentFile
 export function isTextDocument(doc: EditableDocument): doc is TextDocumentFile {
   return 'kind' in doc && doc.kind === 'text'
 }
+export function isStructuredDocument(doc: EditableDocument): doc is StructuredDocumentFile {
+  return 'kind' in doc && doc.kind === 'structured'
+}
 export function documentProfile(doc: EditableDocument): ProfileId {
-  return isTextDocument(doc) ? doc.profile : 'systemmsg'
+  return isTextDocument(doc) || isStructuredDocument(doc) ? doc.profile : 'systemmsg'
 }
 export function compatible(a: EditableDocument, b: EditableDocument) {
-  return isTextDocument(a)
-    ? isTextDocument(b) && a.profile === b.profile
-    : !isTextDocument(b) && a.layout === b.layout
+  if (isStructuredDocument(a)) return isStructuredDocument(b) && a.profile === b.profile
+  if (isTextDocument(a)) return isTextDocument(b) && a.profile === b.profile
+  return !isTextDocument(b) && !isStructuredDocument(b) && a.layout === b.layout
 }
 export function createDocument(name: string, profile: ProfileId): EditableDocument {
   const base = { name: filename(name, 'dat'), format: 'dat' as const, container: 'GamekitData413' as const }
+  if (isStructuredProfile(profile))
+    return {
+      ...base,
+      kind: 'structured',
+      profile,
+      crcProfile: getStructuredProfile(profile).crcProfile,
+      rows: [],
+    }
   return profile === 'systemmsg'
     ? { ...base, layout: 'Interlude', rows: [] }
     : { ...base, kind: 'text', profile, crcProfile: getTextProfile(profile).crcProfile, rows: [] }
@@ -182,13 +211,33 @@ async function parseTextDat(
   }
   return { kind: 'text', name, profile, rows: readTextTable(data, t), format: 'dat', original: data }
 }
+function binaryCandidates(payload: Uint8Array, t: Translate): ProfileId[] {
+  const candidates: ProfileId[] = []
+  try {
+    readTextTable(payload, t)
+    candidates.push(...(Object.keys(textProfiles) as TextProfileId[]))
+  } catch {
+    /* not ID + ASCF */
+  }
+  for (const id of Object.keys(structuredProfiles) as StructuredProfileId[]) {
+    try {
+      readStructuredTable(payload, id, t)
+      candidates.push(id)
+    } catch {
+      /* not this schema */
+    }
+  }
+  return candidates
+}
 export async function parseDocument(
   name: string,
   data: Uint8Array,
   t: Translate,
   context?: ProfileId,
 ): Promise<EditableDocument> {
-  if (!data.length || data.length > MAX_BYTES) throw tooLarge(t)
+  if (!data.length) throw tooLarge(t)
+  if (data.length > MAX_STRUCTURED_PROJECT_BYTES)
+    throw Error(t('Файл превышает лимит 96 МБ.', 'File exceeds the 96 MB limit.'))
   const utf16 = data[0] === 255 && data[1] === 254
   const start = new TextDecoder(utf16 ? 'utf-16le' : 'utf-8').decode(data.slice(0, 128)).trimStart()
   // Projects carry their schema explicitly, independently of the download filename.
@@ -199,14 +248,25 @@ export async function parseDocument(
     } catch {
       throw projectError(t)
     }
-    if (object && typeof object === 'object' && 'profile' in object)
+    if (object && typeof object === 'object' && 'profile' in object) {
+      if (isStructuredProfile(object.profile)) return parseStructuredProject(name, object, t)
+      if (data.length > MAX_BYTES) throw tooLarge(t)
       return parseTextProject(name, object, t)
+    }
+    if (data.length > MAX_BYTES) throw tooLarge(t)
     return parseFile(name, data, t)
   }
+  if (start.startsWith(structuredTsvPrefix)) return parseStructuredTsv(name, readText(data, t), t)
+  if (data.length > MAX_BYTES) throw tooLarge(t)
   const inferred = profileForFilename(name)
   const profile = inferred ?? context
   const encrypted = isGamekit413(data)
   const table = !encrypted && (/\.(txt|tsv)$/i.test(name) || start.startsWith('id\t'))
+  if (isStructuredProfile(profile)) {
+    if (table)
+      throw Error(t('Ожидается структурированный TSV DATelier.', 'Expected DATelier structured TSV.'))
+    return parseStructuredDat(name, data, profile, t)
+  }
   if (isTextProfile(profile))
     return table ? parseTextTsv(name, data, profile, t) : parseTextDat(name, data, profile, t)
   if (profile === 'systemmsg') return parseFile(name, data, t)
@@ -217,9 +277,10 @@ export async function parseDocument(
     let system
     try {
       system = readPlain(payload, t, 'Interlude')
-    } catch {
-      readTextTable(payload, t)
-      throw new ProfileRequiredError(Object.keys(textProfiles) as TextProfileId[], t)
+    } catch (originalError) {
+      const candidates = binaryCandidates(payload, t)
+      if (!candidates.length) throw originalError
+      throw new ProfileRequiredError(candidates, t)
     }
     if (!system.rows.length) throw new ProfileRequiredError(profileIds, t)
     return { name, ...system, format: 'dat', container: 'GamekitData413', crcProfile, original: data }
@@ -228,19 +289,22 @@ export async function parseDocument(
   try {
     system = await parseFile(name, data, t)
   } catch (originalError) {
+    if (!table) {
+      const candidates = binaryCandidates(data, t)
+      if (!candidates.length) throw originalError
+      throw new ProfileRequiredError(candidates, t)
+    }
     // All four text families have identical binary structures. A renamed file can
     // be validated, but its identity must come from an explicit user choice.
     const candidates = Object.values(textProfiles).filter(
       (p) =>
-        !table ||
         start.startsWith('id\t' + p.field + '\n') ||
         start.startsWith('id\t' + p.field + '\r\n') ||
         start === 'id\t' + p.field,
     )
     if (!candidates.length) throw originalError
     try {
-      if (table) parseTextTsv(name, data, candidates[0].id, t)
-      else readTextTable(data, t)
+      parseTextTsv(name, data, candidates[0].id, t)
     } catch {
       throw originalError
     }
@@ -261,10 +325,17 @@ export async function parseDocument(
   return system
 }
 export async function readDocument(file: File, t: Translate, context?: ProfileId) {
-  if (file.size > MAX_BYTES) throw tooLarge(t)
+  if (file.size > MAX_STRUCTURED_PROJECT_BYTES)
+    throw Error(t('Файл превышает лимит 96 МБ.', 'File exceeds the 96 MB limit.'))
   return parseDocument(file.name, new Uint8Array(await file.arrayBuffer()), t, context)
 }
-export async function makeTextFile(doc: TextDocumentFile, rows: TextRow[], format: Format, t: Translate) {
+export async function makeTextFile(
+  doc: TextDocumentFile,
+  rows: TextRow[],
+  format: Format,
+  t: Translate,
+  onProgress?: ProgressListener,
+) {
   validateTextRows(rows, t)
   let bytes: Uint8Array
   if (format === 'json') {
@@ -288,7 +359,11 @@ export async function makeTextFile(doc: TextDocumentFile, rows: TextRow[], forma
     bytes = writeTextTable(rows, t)
     if (bytes.length > MAX_BYTES) throw tooLarge(t)
     if (doc.container === 'GamekitData413')
-      bytes = await encodeGamekit413(bytes, doc.crcProfile ?? getTextProfile(doc.profile).crcProfile)
+      bytes = await encodeGamekit413(
+        bytes,
+        doc.crcProfile ?? getTextProfile(doc.profile).crcProfile,
+        onProgress,
+      )
   }
   if (bytes.length > MAX_BYTES) throw tooLarge(t)
   return bytes
@@ -298,7 +373,15 @@ export async function makeTextFile(doc: TextDocumentFile, rows: TextRow[], forma
 export type ExportSource =
   | { kind: 'systemmsg'; doc: DocumentFile; rows: DocumentFile['rows'] }
   | { kind: 'text'; doc: TextDocumentFile; rows: TextRow[] }
-export const makeDocument = (source: ExportSource, format: Format, t: Translate) =>
-  source.kind === 'text'
-    ? makeTextFile(source.doc, source.rows, format, t)
-    : makeFile(source.doc, source.rows, format, t)
+  | { kind: 'structured'; doc: StructuredDocumentFile; rows: StructuredRow[] }
+export const makeDocument = (
+  source: ExportSource,
+  format: Format,
+  t: Translate,
+  onProgress?: ProgressListener,
+) =>
+  source.kind === 'structured'
+    ? makeStructuredFile(source.doc, source.rows, format, t, onProgress)
+    : source.kind === 'text'
+      ? makeTextFile(source.doc, source.rows, format, t, onProgress)
+      : makeFile(source.doc, source.rows, format, t, onProgress)

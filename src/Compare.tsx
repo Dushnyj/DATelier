@@ -11,7 +11,7 @@ import {
 import { allSets, color, diff, merge, type Row, type SetName, type Translate } from './model.ts'
 import type { DocumentFile } from './files.ts'
 import { CompareDetails, SharedCompareDetails } from './CompareDetails.tsx'
-import type { RecordDifference, Identified } from './recordComparison.ts'
+import type { RecordDifference, Identified, RecordKey } from './recordComparison.ts'
 import type { TextRow } from './textTable.ts'
 import { getTextProfile, type TextProfileId } from './profiles.ts'
 import {
@@ -25,18 +25,32 @@ import {
   type TextSetName,
 } from './textComparison.ts'
 import { comparisonLabels, sideDifferenceSummary } from './comparePresentation.ts'
+import { getStructuredProfile, type StructuredProfileId } from './structuredProfiles.ts'
+import type { StructuredRow } from './structuredTable.ts'
+import {
+  diffStructured,
+  mergeStructured,
+  structuredGroups,
+  structuredComparisonLabels,
+  presentStructuredDifferences,
+  structuredSideDisplay,
+  structuredSearchFields,
+  structuredTransfersTranslation,
+  type StructuredSetName,
+} from './structuredComparison.ts'
 import { Modal, Query, useT } from './ui.tsx'
 import './compare-list.css'
 
 type NamedDocument<R extends Identified> = { name: string; rows: R[] }
 type TextCompareDocument = NamedDocument<TextRow> & { profile: TextProfileId }
+type StructuredCompareDocument = NamedDocument<StructuredRow> & { profile: StructuredProfileId }
 
 interface Props<R extends Identified, D extends NamedDocument<R>> {
   base: D
   rows: R[]
   donor?: D
   open: () => void
-  apply: (rows: R[], id: number, n: number) => boolean
+  apply: (rows: R[], id: R['id'], n: number) => boolean
   sourceChoices?: { key: string; label: string }[]
   chooseSource?: (key: string) => void
   busy?: boolean
@@ -70,9 +84,11 @@ type ComparisonAdapter<R extends Identified, D extends NamedDocument<R>, G exten
   tableLabel: (t: Translate) => string
   changeLabel?: (item: RecordDifference<R, G>, group: G, t: Translate) => string
   transfersTranslation: (groups: G[]) => boolean
+  keyKind?: 'structured' | 'compound'
+  transferNote?: (groups: G[], t: Translate) => string | undefined
 }
 
-type DetailsSelection<G extends string> = { id: number; group?: G }
+type DetailsSelection<K extends RecordKey, G extends string> = { id: K; group?: G }
 type Viewport = { top: number; height: number; rowHeight: number }
 const defaultRowHeight = 24
 const overscan = 10
@@ -206,6 +222,50 @@ const textComparison: ComparisonAdapter<TextRow, TextCompareDocument, TextSetNam
   transfersTranslation: (groups) => groups.includes('text'),
 }
 
+function structuredComparison(
+  profile: StructuredProfileId,
+): ComparisonAdapter<StructuredRow, StructuredCompareDocument, StructuredSetName> {
+  const groups = structuredGroups(profile)
+  return {
+    groups,
+    labels: (t) => structuredComparisonLabels(profile, t),
+    compatible: (base, donor) => base.profile === donor.profile,
+    diff: (rows, donor, active) => diffStructured(rows, donor, active, profile),
+    merge: (rows, differences) => mergeStructured(rows, differences, profile),
+    searchFields: structuredSearchFields,
+    sideDisplay: (item, side, _base, t) => structuredSideDisplay(item, side, profile, t),
+    details(item, base, donor, initialGroup, close, t) {
+      return (
+        <SharedCompareDetails
+          item={item}
+          baseName={base.name}
+          donorName={donor.name}
+          groups={groups}
+          labels={structuredComparisonLabels(profile, t)}
+          fields={presentStructuredDifferences(item, profile, t)}
+          initialGroup={initialGroup}
+          close={close}
+        />
+      )
+    },
+    tableLabel: (t) => t('Сравнение записей', 'Record comparison'),
+    transfersTranslation: (active) => structuredTransfersTranslation(profile, active),
+    keyKind: getStructuredProfile(profile).keyFields.length > 1 ? 'compound' : 'structured',
+    transferNote: (active, t) =>
+      active.includes('set') || active.includes('enchant')
+        ? t(
+            'Поля комплекта и бонусы заточки переносятся целыми группами вместе со связанными счётчиками.',
+            'Set fields and enchant bonuses are transferred as complete groups with their related counters.',
+          )
+        : undefined,
+  }
+}
+
+export function StructuredCompare(props: Props<StructuredRow, StructuredCompareDocument>) {
+  const adapter = useMemo(() => structuredComparison(props.base.profile), [props.base.profile])
+  return <CompareWorkspace {...props} key={props.base.profile} adapter={adapter} />
+}
+
 export function Compare(props: Props<Row, DocumentFile>) {
   return <CompareWorkspace {...props} adapter={systemComparison} />
 }
@@ -263,10 +323,10 @@ function CompareWorkspace<R extends Identified, D extends NamedDocument<R>, G ex
   const t = useT()
   const donor = inputDonor && adapter.compatible(base, inputDonor) ? inputDonor : undefined
   const count = (n: number) => n.toLocaleString(t('ru-RU', 'en-US'))
-  const [selected, setSelected] = useState<Set<number>>(new Set())
+  const [selected, setSelected] = useState<Set<R['id']>>(new Set())
   const [groups, setGroups] = useState<G[]>([...adapter.groups])
   const [q, setQ] = useState('')
-  const [details, setDetails] = useState<DetailsSelection<G>>()
+  const [details, setDetails] = useState<DetailsSelection<R['id'], G>>()
   const [confirm, setConfirm] = useState(false)
   const [viewport, setViewport] = useState<Viewport>({ top: 0, height: 640, rowHeight: defaultRowHeight })
   const scroll = useRef<HTMLDivElement>(null)
@@ -280,16 +340,18 @@ function CompareWorkspace<R extends Identified, D extends NamedDocument<R>, G ex
   const query = q.trim().toLocaleLowerCase()
   const filtered = useMemo(
     () =>
-      differences.filter((d) =>
-        [
-          d.id,
-          ...(d.base ? adapter.searchFields(d.base) : []),
-          ...(d.other ? adapter.searchFields(d.other) : []),
-        ]
-          .join(' ')
-          .toLocaleLowerCase()
-          .includes(query),
-      ),
+      !query
+        ? differences
+        : differences.filter((d) =>
+            [
+              d.id,
+              ...(d.base ? adapter.searchFields(d.base) : []),
+              ...(d.other ? adapter.searchFields(d.other) : []),
+            ]
+              .join(' ')
+              .toLocaleLowerCase()
+              .includes(query),
+          ),
     [query, differences, adapter],
   )
   const allowed = useMemo(() => filtered.filter((d) => d.other), [filtered])
@@ -345,7 +407,7 @@ function CompareWorkspace<R extends Identified, D extends NamedDocument<R>, G ex
   const first = Math.max(0, Math.floor(top / viewport.rowHeight) - overscan)
   const end = Math.min(filtered.length, Math.ceil((top + viewport.height) / viewport.rowHeight) + overscan)
 
-  function toggle(id: number) {
+  function toggle(id: R['id']) {
     if (busy) return
     setSelected((prev) => {
       const next = new Set(prev)
@@ -362,9 +424,11 @@ function CompareWorkspace<R extends Identified, D extends NamedDocument<R>, G ex
   }
 
   const chooser = <ChoiceSelect choices={sourceChoices} choose={chooseSource} busy={busy} t={t} />
+  const workspaceClass =
+    'panel compare-workspace' + (adapter.keyKind ? ` compare-workspace--${adapter.keyKind}` : '')
   if (!donor)
     return (
-      <section className="panel compare-workspace">
+      <section className={workspaceClass}>
         <div className="panelHead compare-topbar">
           <GitCompareArrows />
           <h2>{t('Сравнение файлов', 'Compare files')}</h2>
@@ -373,10 +437,15 @@ function CompareWorkspace<R extends Identified, D extends NamedDocument<R>, G ex
           <ArrowLeftRight />
           <h2>{t('Выберите источник сравнения', 'Choose a comparison source')}</h2>
           <p>
-            {t(
-              'Записи сопоставляются по ID. Из источника можно выборочно перенести отличающиеся поля в рабочий файл.',
-              'Records are matched by ID. Copy the selected differing fields from the source into the working file.',
-            )}
+            {adapter.keyKind === 'compound'
+              ? t(
+                  'Записи сопоставляются по ID и уровню умения. Из источника можно перенести выбранные поля в рабочий файл.',
+                  'Records are matched by skill ID and level. Copy the selected fields from the source into the working file.',
+                )
+              : t(
+                  'Записи сопоставляются по ID. Из источника можно выборочно перенести отличающиеся поля в рабочий файл.',
+                  'Records are matched by ID. Copy the selected differing fields from the source into the working file.',
+                )}
           </p>
           {inputDonor && !donor && (
             <p className="warning">
@@ -405,7 +474,7 @@ function CompareWorkspace<R extends Identified, D extends NamedDocument<R>, G ex
   const detail = (item: RecordDifference<R, G>, group?: G) => setDetails({ id: item.id, group })
 
   return (
-    <section className="panel compare-workspace">
+    <section className={workspaceClass}>
       <div className="panelHead compare-topbar">
         <GitCompareArrows />
         <h2>{t('Сравнение', 'Compare')}</h2>
@@ -485,7 +554,7 @@ function CompareWorkspace<R extends Identified, D extends NamedDocument<R>, G ex
               />
             </div>
             <span className="compare-id-column" role="columnheader">
-              ID
+              {adapter.keyKind === 'compound' ? t('ID : Уровень', 'ID : Level') : 'ID'}
             </span>
             <div className="compare-file-head compare-target" role="columnheader">
               <span className="compare-role-label">
@@ -678,6 +747,9 @@ function CompareWorkspace<R extends Identified, D extends NamedDocument<R>, G ex
             <p>
               {t('Группы полей:', 'Field groups:')} {groups.map((g) => labels[g]).join(', ')}.
             </p>
+            {adapter.transferNote?.(groups, t) && (
+              <p className="muted">{adapter.transferNote(groups, t)}</p>
+            )}
             {crossLanguage && (adapter.transfersTranslation(groups) || chosen.some((d) => !d.base)) && (
               <p className="warning">
                 {t(

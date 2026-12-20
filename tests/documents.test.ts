@@ -19,9 +19,9 @@ import { blank } from '../src/model.ts'
 
 const t = (_ru: string, en: string) => en
 const counts = { sysstring: 3674, npcstring: 6341, classinfo: 12, instantzonedata: 187 }
-test('registry exposes exactly five EN/RU families and handles edited filenames', () => {
-  assert.equal(originalNames.length, 10)
-  assert.equal(new Set(originalNames).size, 10)
+test('registry exposes the supported EN/RU families and handles edited filenames', () => {
+  assert.equal(originalNames.length, 18)
+  assert.equal(new Set(originalNames).size, 18)
   for (const name of originalNames) assert.equal(profileForFilename(name.toUpperCase()), name.split('-')[0])
   assert.equal(profileForFilename('NPCSTRING-RU-edited.DAT'), 'npcstring')
   assert.equal(profileForFilename('actionname-e.dat'), undefined)

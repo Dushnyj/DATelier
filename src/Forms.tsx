@@ -11,6 +11,7 @@ import {
   type Format,
 } from './model.ts'
 import { AlertLine, Dropdown, Modal, useT } from './ui.tsx'
+import type { EncodeProgress } from './gamekit413.ts'
 import { filename } from './files.ts'
 import {
   createDocument,
@@ -21,7 +22,9 @@ import {
 } from './documents.ts'
 import { profileForFilename, profileLabel, type ProfileId } from './profiles.ts'
 import { blankTextRow, type TextRow } from './textTable.ts'
-import { download } from './catalog.ts'
+import { getStructuredProfile, type StructuredProfileId } from './structuredProfiles.ts'
+import { createStructuredRow, type StructuredRow } from './structuredTable.ts'
+import { download, unsupportedOriginalName } from './catalog.ts'
 
 type Close = { close: () => void }
 export function ImportProfile({
@@ -82,7 +85,7 @@ export function NewFile({
     [name, setName] = useState(initialName)
   const normalized = filename(name.trim(), 'dat')
   const profile = profileForFilename(normalized) ?? initialProfile
-  const valid = !!name.trim() && !/[<>:"/\\|?*]/.test(name)
+  const valid = !unsupportedOriginalName(normalized) && !!name.trim() && !/[<>:"/\\|?*]/.test(name)
   return (
     <Modal title={t('Новый документ', 'New document')} onClose={close}>
       <form
@@ -131,6 +134,7 @@ export function ExportDialog({
   const [name, setName] = useState(doc.name.replace(/\.[^.]+$/, '') + '-edited')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [progress, setProgress] = useState<EncodeProgress>()
   const inFlight = useRef(false)
   const warnings =
     source.kind === 'systemmsg'
@@ -141,32 +145,37 @@ export function ExportDialog({
       'dat',
       doc.container === 'GamekitData413'
         ? 'DAT · GamekitData413'
-        : source.kind === 'text'
+        : source.kind !== 'systemmsg'
           ? t('DAT · открытая таблица', 'DAT · plain table')
           : t('DAT · открытый SystemMsg', 'DAT · plain SystemMsg'),
     ],
     ['json', t('JSON · проект DATelier', 'JSON · DATelier project')],
   ]
-  if (source.kind === 'text') options.splice(1, 0, ['txt', 'TXT · TSV'])
+  if (source.kind === 'structured') options.splice(1, 0, ['txt', 'TXT · DATelier (TSV)'])
+  else if (source.kind === 'text') options.splice(1, 0, ['txt', 'TXT · TSV'])
   else if (!isFlame(source.doc.layout)) options.splice(1, 0, ['txt', 'TXT · FileEdit (TSV)'])
   async function save() {
     if (inFlight.current) return
     inFlight.current = true
     setSaving(true)
+    setProgress(undefined)
     setError('')
     try {
       if (!name.trim() || /[<>:"/\\|?*]/.test(name))
         throw Error(t('Укажите корректное имя файла.', 'Enter a valid filename.'))
       const file = name.trim().replace(/\.(dat|txt|tsv|json)$/i, '') + '.' + format
       const namedProfile = profileForFilename(file)
-      if (format !== 'json' && namedProfile && namedProfile !== documentProfile(doc))
+      if (
+        format !== 'json' &&
+        (unsupportedOriginalName(file) || (namedProfile && namedProfile !== documentProfile(doc)))
+      )
         throw Error(
           t(
             'Имя файла соответствует другому типу таблицы.',
             'The filename belongs to a different table type.',
           ),
         )
-      const bytes = await makeDocument(source, format, t)
+      const bytes = await makeDocument(source, format, t, setProgress)
       download(new Blob([new Uint8Array(bytes)], { type: 'application/octet-stream' }), file)
       done()
     } catch (e) {
@@ -174,6 +183,7 @@ export function ExportDialog({
     } finally {
       inFlight.current = false
       setSaving(false)
+      setProgress(undefined)
     }
   }
   return (
@@ -223,20 +233,44 @@ export function ExportDialog({
                   'Plain binary table. This is not the client’s GamekitData413 format.',
                 )
             : format === 'txt'
-              ? source.kind === 'text'
+              ? source.kind === 'structured'
                 ? t(
-                    'Два столбца: ID и строка ASCF. Сохраняются кодировка, терминатор и специальные символы.',
-                    'Two columns: ID and ASCF string. Preserves encoding, terminator and special characters.',
+                    'Типизированная TSV-таблица DATelier: все поля, массивы, кодировки и сведения о контейнере.',
+                    'DATelier typed TSV: all fields, arrays, string encodings and container metadata.',
                   )
-                : t(
-                    '17 столбцов, разделитель — табуляция. Сохраняются служебные поля и кодировки строк.',
-                    '17 tab-separated columns, preserving service fields and string modes.',
-                  )
+                : source.kind === 'text'
+                  ? t(
+                      'Два столбца: ID и строка ASCF. Сохраняются кодировка, терминатор и специальные символы.',
+                      'Two columns: ID and ASCF string. Preserves encoding, terminator and special characters.',
+                    )
+                  : t(
+                      '17 столбцов, разделитель — табуляция. Сохраняются служебные поля и кодировки строк.',
+                      '17 tab-separated columns, preserving service fields and string modes.',
+                    )
               : t(
                   'Документ со всеми полями для повторного открытия в DATelier.',
                   'All fields are preserved for reopening in DATelier.',
                 )}
         </p>
+        {saving && format === 'dat' && doc.container === 'GamekitData413' && (
+          <div className="exportProgress">
+            <span>
+              {progress?.stage === 'encrypt'
+                ? t('Шифрование DAT', 'Encrypting DAT')
+                : progress?.stage === 'checksum'
+                  ? t('Контрольная сумма', 'Calculating checksum')
+                  : t('Упаковка записей', 'Packing records')}
+              {progress?.stage === 'encrypt' && (
+                <b>{Math.floor((progress.completed / progress.total) * 100)}%</b>
+              )}
+            </span>
+            <progress
+              aria-label={t('Ход экспорта DAT', 'DAT export progress')}
+              max={progress?.stage === 'encrypt' ? progress.total : 1}
+              value={progress?.stage === 'encrypt' ? progress.completed : undefined}
+            />
+          </div>
+        )}
         {warnings.length > 0 && (
           <div className="warning">
             <TriangleAlert />
@@ -301,6 +335,89 @@ export function TextRowDialog({ existing, documentName, from, submit, close }: R
       title={from ? t('Дублировать запись', 'Duplicate record') : t('Добавить запись', 'Add record')}
       submit={(id) => submit(from ? { ...from, id } : blankTextRow(id, mode))}
     />
+  )
+}
+export function StructuredRowDialog({
+  profile,
+  existing,
+  from,
+  submit,
+  close,
+}: {
+  profile: StructuredProfileId
+  existing: StructuredRow[]
+  from?: StructuredRow
+  submit: (r: StructuredRow) => void
+} & Close) {
+  const t = useT()
+  const descriptor = getStructuredProfile(profile)
+  const keys = descriptor.keyFields
+  const used = new Set(existing.map((r) => r.id))
+  const [values, setValues] = useState<string[]>(() => {
+    // Duplicate a skill as another level of the same ID by default; other
+    // additions choose a fresh ID without ever collapsing compound identities.
+    if (from && keys.length === 2) {
+      const first = Number(from.values[keys[0]])
+      let level = Number(from.values[keys[1]]) + 1
+      while (u32(level) && used.has(first + ':' + level)) level++
+      if (u32(level)) return [String(first), String(level)]
+    }
+    const ids = new Set(existing.map((r) => Number(r.values[keys[0]])))
+    let next = existing.reduce((n, r) => Math.max(n, Number(r.values[keys[0]]) + 1), 1)
+    if (!u32(next)) {
+      next = 0
+      while (ids.has(next)) next++
+    }
+    return keys.map((_, i) => String(i ? 1 : next))
+  })
+  const valid = values.every((v) => /^\d+$/.test(v) && u32(+v))
+  const duplicate = valid && used.has(values.map((v) => String(+v)).join(':'))
+  const error = !valid
+    ? t('Введите целые значения от 0 до 4294967295.', 'Enter integers from 0 to 4294967295.')
+    : duplicate
+      ? t('Такая запись уже существует.', 'This record already exists.')
+      : ''
+  return (
+    <Modal
+      title={from ? t('Дублировать запись', 'Duplicate record') : t('Добавить запись', 'Add record')}
+      onClose={close}
+    >
+      <form
+        className="dialogBody stack"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!error) submit(createStructuredRow(profile, values.map(Number), from))
+        }}
+      >
+        {keys.map((key, i) => {
+          const field = descriptor.fields.find((f) => f.key === key)
+          return (
+            <label className="field" key={key}>
+              {field ? t(field.label[0], field.label[1]) : key}
+              <input
+                type="text"
+                inputMode="numeric"
+                autoFocus={i === 0}
+                value={values[i]}
+                onChange={(e) => {
+                  const value = e.target.value
+                  setValues((old) => old.map((v, j) => (i === j ? value : v)))
+                }}
+              />
+            </label>
+          )
+        })}
+        <AlertLine msg={error} />
+        <div className="actions">
+          <button type="button" className="outline" onClick={close}>
+            {t('Отмена', 'Cancel')}
+          </button>
+          <button type="submit" className="primary" disabled={!!error}>
+            {t('Добавить', 'Add')}
+          </button>
+        </div>
+      </form>
+    </Modal>
   )
 }
 function IdDialog({
@@ -370,8 +487,8 @@ export function Help({ close }: Close) {
         </p>
         <p>
           {t(
-            'SystemMsg, SysString, NpcString, ClassInfo и InstantZoneData (EN/RU) открываются и сохраняются в GamekitData413. Также доступны открытые DAT, таблицы TXT/TSV и JSON. Исходные файлы в библиотеке не изменяются.',
-            'SystemMsg, SysString, NpcString, ClassInfo and InstantZoneData (EN/RU) open and save in GamekitData413. Plain DAT, TXT/TSV and JSON are also supported. Library originals stay unchanged.',
+            'SystemMsg, SysString, NpcString, ClassInfo, InstantZoneData, NpcName, SkillName, ItemName и GameTip (EN/RU) открываются и сохраняются в GamekitData413. Также доступны открытые DAT, таблицы TXT/TSV и JSON. Исходные файлы в библиотеке не изменяются.',
+            'SystemMsg, SysString, NpcString, ClassInfo, InstantZoneData, NpcName, SkillName, ItemName and GameTip (EN/RU) open and save in GamekitData413. Plain DAT, TXT/TSV and JSON are also supported. Library originals stay unchanged.',
           )}
         </p>
         <p>

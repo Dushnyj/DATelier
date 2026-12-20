@@ -1,4 +1,10 @@
 import type { GamekitCrcProfile } from './gamekit413.ts'
+import {
+  structuredProfiles,
+  isStructuredProfile,
+  getStructuredProfile,
+  type StructuredProfileId,
+} from './structuredProfiles.ts'
 import type { Translate } from './model.ts'
 
 type Label = readonly [string, string]
@@ -40,9 +46,13 @@ export const textProfiles = {
   },
 } as const satisfies Record<string, TextProfileDescriptor>
 export type TextProfileId = keyof typeof textProfiles
-export type ProfileId = 'systemmsg' | TextProfileId
+export type ProfileId = 'systemmsg' | TextProfileId | StructuredProfileId
 export type TextProfile = Omit<TextProfileDescriptor, 'id'> & { id: TextProfileId }
-export const profileIds: ProfileId[] = ['systemmsg', ...(Object.keys(textProfiles) as TextProfileId[])]
+export const profileIds: ProfileId[] = [
+  'systemmsg',
+  ...(Object.keys(textProfiles) as TextProfileId[]),
+  ...(Object.keys(structuredProfiles) as StructuredProfileId[]),
+]
 export const systemProfileLabel: Label = ['Системные сообщения', 'System messages']
 export function isTextProfile(id: unknown): id is TextProfileId {
   return typeof id === 'string' && Object.hasOwn(textProfiles, id)
@@ -51,8 +61,12 @@ export const getTextProfile = (id: TextProfileId): TextProfile => textProfiles[i
 export function profileForFilename(name: string): ProfileId | undefined {
   const match = /^([a-z0-9]+)-(?:e|ru)(?:-[^.]*)?\.(?:dat|txt|tsv|json)$/i.exec(name)
   const id = match?.[1].toLowerCase()
-  return id === 'systemmsg' || isTextProfile(id) ? id : undefined
+  return id === 'systemmsg' || isTextProfile(id) || isStructuredProfile(id) ? id : undefined
 }
 export const profileLabel = (id: ProfileId, t: Translate) =>
-  id === 'systemmsg' ? t(...systemProfileLabel) : t(...getTextProfile(id).label)
+  id === 'systemmsg'
+    ? t(...systemProfileLabel)
+    : isTextProfile(id)
+      ? t(...getTextProfile(id).label)
+      : t(...getStructuredProfile(id).label)
 export const originalNames = profileIds.flatMap((id) => [id + '-e.dat', id + '-ru.dat'])

@@ -20,6 +20,7 @@ import {
   encodeGamekit413,
   isGamekit413,
   type GamekitCrcProfile,
+  type ProgressListener,
 } from './gamekit413.ts'
 
 const header =
@@ -240,7 +241,13 @@ export async function parseFile(name: string, data: Uint8Array, t: Translate): P
   return { name, format: 'dat', ...readPlain(data, t), original: data }
 }
 
-export async function makeFile(doc: DocumentFile, rows: Row[], format: Format, t: Translate) {
+export async function makeFile(
+  doc: DocumentFile,
+  rows: Row[],
+  format: Format,
+  t: Translate,
+  onProgress?: ProgressListener,
+) {
   validate(rows, doc.layout, t)
   if (doc.container === 'GamekitData413' && doc.layout !== 'Interlude')
     throw Error(
@@ -267,7 +274,8 @@ export async function makeFile(doc: DocumentFile, rows: Row[], format: Format, t
   else {
     bytes = writePlain(rows, doc.layout)
     if (bytes.length > MAX_BYTES) throw tooLarge()
-    if (doc.container === 'GamekitData413') bytes = await encodeGamekit413(bytes, doc.crcProfile)
+    if (doc.container === 'GamekitData413')
+      bytes = await encodeGamekit413(bytes, doc.crcProfile, onProgress)
   }
   if (bytes.length > MAX_BYTES) throw tooLarge()
   return bytes

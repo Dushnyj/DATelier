@@ -13,13 +13,22 @@ import {
   Plus,
   ChevronRight,
 } from 'lucide-react'
+import { StructuredEditor } from './StructuredEditor.tsx'
 import { TextEditor } from './TextEditor.tsx'
 import { Dictionary } from './Dictionary.tsx'
 import { Inspector } from './Inspector.tsx'
-import { Compare, TextCompare } from './Compare.tsx'
+import { Compare, TextCompare, StructuredCompare } from './Compare.tsx'
 import { Library, type OriginalStatus } from './Library.tsx'
 import { FilePicker } from './FilePicker.tsx'
-import { ExportDialog, Help, RowDialog, TextRowDialog, NewFile, ImportProfile } from './Forms.tsx'
+import {
+  ExportDialog,
+  Help,
+  RowDialog,
+  TextRowDialog,
+  StructuredRowDialog,
+  NewFile,
+  ImportProfile,
+} from './Forms.tsx'
 import { HintButton, Locale, Modal, Undo } from './ui.tsx'
 import { initial, type Action } from './history.ts'
 import { DEFAULT, workspaceReducer, session, snapshot, unsaved, type DonorOrigin } from './Workspace.ts'
@@ -31,10 +40,17 @@ import {
   recordCount,
   sameText,
   isTextDocument,
+  isStructuredDocument,
   type EditableDocument,
 } from './documents.ts'
 import { indexRecords, recordChanges } from './recordComparison.ts'
 import { profileForFilename, profileLabel, type ProfileId } from './profiles.ts'
+import {
+  validateStructuredRow,
+  validateStructuredRows,
+  sameStructured,
+  type StructuredRow,
+} from './structuredTable.ts'
 import { validateTextRows, patchText, type TextRow } from './textTable.ts'
 import { originals, originalFile, download, prettySize, unsupportedOriginalName } from './catalog.ts'
 import {
@@ -43,7 +59,6 @@ import {
   same,
   validate,
   MAX_ROWS,
-  MAX_BYTES,
   countLabel,
   layoutLabel,
   type Language,
@@ -66,6 +81,7 @@ function language(): Language {
 }
 const empty = initial<Row>([])
 const emptyText = initial<TextRow>([])
+const emptyStructured = initial<StructuredRow>([])
 export default function App() {
   const [lang, setLang] = useState<Language>(language)
   const t = useMemo<Translate>(() => (ru, en) => (lang === 'ru' ? ru : en), [lang])
@@ -74,12 +90,17 @@ export default function App() {
   const sessionNow = sessions.find((i) => i.key === active)
   const systemSession = sessionNow?.kind === 'systemmsg' ? sessionNow : undefined
   const textSession = sessionNow?.kind === 'text' ? sessionNow : undefined
+  const structuredSession = sessionNow?.kind === 'structured' ? sessionNow : undefined
   const activeDoc = sessionNow?.file
   const doc = systemSession?.file
   const textDoc = textSession?.file
+  const structuredDoc = structuredSession?.file
   const rows = systemSession?.history.rows ?? empty.rows
   const textRows = textSession?.history.rows ?? emptyText.rows
-  const { id, past, future } = sessionNow?.history ?? empty
+  const structuredRows = structuredSession?.history.rows ?? emptyStructured.rows
+  const structuredId = structuredSession?.history.id ?? null
+  const id = (systemSession ?? textSession)?.history.id ?? null
+  const { past, future } = sessionNow?.history ?? empty
   const original = originals.find((o) => o.name === active)
   const [status, setStatus] = useState<OriginalStatus>()
   const [compare, setCompare] = useState(false),
@@ -115,8 +136,19 @@ export default function App() {
     () => recordChanges(textRows, textBaseline, sameText),
     [textRows, textBaseline],
   )
-  const changes = textSession ? textModified : modified
-  const recordTotal = textSession ? textRows.length : rows.length
+  const structuredBaseline = useMemo(() => indexRecords(structuredDoc?.rows ?? []), [structuredDoc])
+  const structuredCurrent = useMemo(() => indexRecords(structuredRows), [structuredRows])
+  const structuredRow = structuredId === null ? undefined : structuredCurrent.get(structuredId)
+  const structuredModified = useMemo(
+    () => recordChanges(structuredRows, structuredBaseline, sameStructured),
+    [structuredRows, structuredBaseline],
+  )
+  const changes = structuredSession ? structuredModified : textSession ? textModified : modified
+  const recordTotal = structuredSession
+    ? structuredRows.length
+    : textSession
+      ? textRows.length
+      : rows.length
   const dirty = !!sessionNow && unsaved(sessionNow.history)
   const anyDirty = sessions.some((s) => unsaved(s.history))
   const soundOptions = useMemo(
@@ -132,7 +164,9 @@ export default function App() {
   }, [doc, rows])
   const sourceFile = status?.name === original?.name ? status?.file : undefined
   const compareSources = [
-    ...(__HAS_ORIGINALS__ && activeDoc && (isTextDocument(activeDoc) || activeDoc.layout === 'Interlude')
+    ...(__HAS_ORIGINALS__ &&
+    activeDoc &&
+    (isTextDocument(activeDoc) || isStructuredDocument(activeDoc) || activeDoc.layout === 'Interlude')
       ? originals
           .filter((item) => profileForFilename(item.name) === documentProfile(activeDoc))
           .map((item) => ({
@@ -159,7 +193,9 @@ export default function App() {
         : t('Локальный файл', 'Local file')
   const dispatch = (action: Action) => send({ kind: 'edit', key: active, action })
   const dispatchText = (action: Action<TextRow>) => send({ kind: 'text-edit', key: active, action })
-  const dispatchCommon = (action: Extract<Action, { type: 'select' | 'undo' | 'redo' | 'save' }>) =>
+  const dispatchStructured = (action: Action<StructuredRow>) =>
+    send({ kind: 'structured-edit', key: active, action })
+  const dispatchCommon = (action: Extract<Action, { type: 'undo' | 'redo' | 'save' }>) =>
     send({ kind: 'history', key: active, action })
   const docName = activeDoc?.name ?? original?.name ?? ''
   const activeProfile = activeDoc
@@ -201,7 +237,12 @@ export default function App() {
     setMobile(true)
   }
   function select(n: number) {
-    dispatchCommon({ type: 'select', id: n })
+    if (textSession) dispatchText({ type: 'select', id: n })
+    else dispatch({ type: 'select', id: n })
+    setMobile(true)
+  }
+  function selectStructured(key: string) {
+    dispatchStructured({ type: 'select', id: key })
     setMobile(true)
   }
   function exitMode() {
@@ -242,6 +283,41 @@ export default function App() {
     showRow()
     close()
   }
+  function addStructured(r: StructuredRow) {
+    if (!structuredDoc) return
+    if (structuredRows.length >= MAX_ROWS)
+      return problem(t('Достигнут лимит записей.', 'Record limit reached.'))
+    try {
+      validateStructuredRow(r, structuredDoc.profile, t)
+    } catch (e) {
+      problem((e as Error).message)
+      return
+    }
+    if (structuredCurrent.has(r.id))
+      return problem(t('Такая запись уже существует.', 'This record already exists.'))
+    dispatchStructured({ type: 'edit', rows: [...structuredRows, r], id: r.id })
+    showRow()
+    close()
+  }
+  function updateStructured(patch: Partial<StructuredRow['values']>, separateEdit = false) {
+    if (!structuredRow || !structuredDoc) return
+    const values = { ...structuredRow.values, ...patch } as StructuredRow['values']
+    const next = { ...structuredRow, values }
+    if (sameStructured(structuredRow, next)) return
+    try {
+      validateStructuredRow(next, structuredDoc.profile, t)
+    } catch (e) {
+      problem((e as Error).message)
+      return
+    }
+    dispatchStructured({
+      type: 'edit',
+      rows: structuredRows.map((r) => (r.id === next.id ? next : r)),
+      id: next.id,
+      group: separateEdit ? '' : next.id + ':' + Object.keys(patch)[0],
+      time: Date.now(),
+    })
+  }
   function updateText(patch: Partial<Omit<TextRow, 'id'>>, separateEdit = false) {
     if (!textRow) return
     const next = {
@@ -271,7 +347,15 @@ export default function App() {
     })
   }
   function remove() {
-    if (textSession) {
+    if (structuredSession) {
+      const index = structuredRows.findIndex((r) => r.id === structuredId)
+      const rest = structuredRows.filter((r) => r.id !== structuredId)
+      dispatchStructured({
+        type: 'edit',
+        rows: rest,
+        id: rest[Math.min(index, rest.length - 1)]?.id ?? null,
+      })
+    } else if (textSession) {
       const index = textRows.findIndex((r) => r.id === id)
       const rest = textRows.filter((r) => r.id !== id)
       dispatchText({ type: 'edit', rows: rest, id: rest[Math.min(index, rest.length - 1)]?.id ?? null })
@@ -308,6 +392,18 @@ export default function App() {
     setToast(t('Перенесено: ', 'Transferred: ') + n)
     return true
   }
+  function transferStructured(next: StructuredRow[], key: string, n: number) {
+    if (!structuredDoc) return false
+    try {
+      validateStructuredRows(next, structuredDoc.profile, t)
+    } catch (e) {
+      problem((e as Error).message)
+      return false
+    }
+    dispatchStructured({ type: 'edit', rows: next, id: key })
+    setToast(t('Перенесено: ', 'Transferred: ') + n)
+    return true
+  }
   function pick(asDonor = false) {
     fileMode.current = asDonor
     input.current?.click()
@@ -316,7 +412,7 @@ export default function App() {
     if (!activeDoc) return
     if (!compatible(activeDoc, next)) {
       const describe = (d: EditableDocument) =>
-        isTextDocument(d) ? profileLabel(d.profile, t) : layoutLabel(d.layout)
+        isTextDocument(d) || isStructuredDocument(d) ? profileLabel(d.profile, t) : layoutLabel(d.layout)
       throw Error(
         t('Структуры документов различаются: ', 'Different document layouts: ') +
           describe(activeDoc) +
@@ -378,7 +474,6 @@ export default function App() {
     reading.current = true
     loading(true)
     try {
-      if (file.size > MAX_BYTES) throw Error(t('Файл больше 32 МБ.', 'File exceeds 32 MB.'))
       const next = await readDocument(file, t, profile)
       load(next)
     } catch (e) {
@@ -608,7 +703,7 @@ export default function App() {
             ? 'workspace originalView'
             : compare
               ? 'workspace comparing'
-              : mobile && (row || textRow)
+              : mobile && (row || textRow || structuredRow)
                 ? 'workspace detail'
                 : 'workspace'
         }
@@ -625,6 +720,41 @@ export default function App() {
               if (sourceFile) void read(sourceFile, false)
             }}
           />
+        ) : structuredSession && structuredDoc ? (
+          compare ? (
+            <StructuredCompare
+              key={active}
+              rows={structuredRows}
+              base={structuredDoc}
+              donor={structuredSession.donor}
+              sourceChoices={compareSources}
+              chooseSource={chooseCompareSource}
+              busy={busy}
+              sourceLabel={compareSourceLabel}
+              open={() => pick(true)}
+              apply={transferStructured}
+            />
+          ) : (
+            <StructuredEditor
+              key={active}
+              profile={structuredDoc.profile}
+              rows={structuredRows}
+              id={structuredId}
+              reveal={reveal}
+              modified={structuredModified.ids}
+              original={structuredRow ? structuredBaseline.get(structuredRow.id) : undefined}
+              choose={selectStructured}
+              add={() => setDialog('add')}
+              update={updateStructured}
+              duplicate={() => setDialog('duplicate')}
+              remove={() => setDialog('delete')}
+              back={() => setMobile(false)}
+              reset={() => {
+                const old = structuredRow && structuredBaseline.get(structuredRow.id)
+                if (old) updateStructured(old.values, true)
+              }}
+            />
+          )
         ) : textSession && textDoc ? (
           compare ? (
             <TextCompare
@@ -736,7 +866,7 @@ export default function App() {
             </>
           ) : (
             <>
-              {textSession ? recordCount(recordTotal, t) : countLabel(recordTotal, t)}
+              {textSession || structuredSession ? recordCount(recordTotal, t) : countLabel(recordTotal, t)}
               {changes.count > 0 && (
                 <>
                   <i className="divider" />
@@ -797,9 +927,11 @@ export default function App() {
       {dialog === 'export' && sessionNow && (
         <ExportDialog
           source={
-            sessionNow.kind === 'text'
-              ? { kind: 'text', doc: sessionNow.file, rows: sessionNow.history.rows }
-              : { kind: 'systemmsg', doc: sessionNow.file, rows: sessionNow.history.rows }
+            sessionNow.kind === 'structured'
+              ? { kind: 'structured', doc: sessionNow.file, rows: sessionNow.history.rows }
+              : sessionNow.kind === 'text'
+                ? { kind: 'text', doc: sessionNow.file, rows: sessionNow.history.rows }
+                : { kind: 'systemmsg', doc: sessionNow.file, rows: sessionNow.history.rows }
           }
           baseline={baseline}
           close={close}
@@ -811,7 +943,15 @@ export default function App() {
         />
       )}
       {(dialog === 'add' || dialog === 'duplicate') &&
-        (textSession ? (
+        (structuredSession && structuredDoc ? (
+          <StructuredRowDialog
+            profile={structuredDoc.profile}
+            existing={structuredRows}
+            from={dialog === 'duplicate' ? structuredRow : undefined}
+            close={close}
+            submit={addStructured}
+          />
+        ) : textSession ? (
           <TextRowDialog
             existing={textRows}
             documentName={docName}
@@ -832,11 +972,11 @@ export default function App() {
         <Modal
           title={
             dialog === 'delete'
-              ? (textSession
+              ? (textSession || structuredSession
                   ? t('Удалить запись', 'Delete record')
                   : t('Удалить сообщение', 'Delete message')) +
                 ' #' +
-                id +
+                (structuredSession ? structuredId : id) +
                 '?'
               : t('Закрыть документ?', 'Close document?')
           }

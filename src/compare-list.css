@@ -509,3 +509,31 @@
     gap: 4px 7px;
   }
 }
+
+/* Structured tables use the same compact row; keep full UINT32 compound keys visible. */
+.compare-workspace--structured {
+  --comparison-columns: 30px 92px minmax(0, 1fr) 25px minmax(0, 1fr) minmax(327px, 20%);
+}
+.compare-workspace--compound {
+  --comparison-columns: 30px 160px minmax(0, 1fr) 25px minmax(0, 1fr) minmax(240px, 17%);
+}
+.compare-chip-description {
+  color: #a6c4ee;
+  border-color: #405570;
+  background: #212b3c;
+}
+.compare-chip-set {
+  color: #a6d9cd;
+  border-color: #40645c;
+  background: #22312e;
+}
+.compare-chip-enchant {
+  color: #f0c4a0;
+  border-color: #735a47;
+  background: #30291f;
+}
+.compare-chip-advanced {
+  color: #c8c8d6;
+  border-color: #535565;
+  background: #292b37;
+}

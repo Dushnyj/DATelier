@@ -98,3 +98,26 @@ for (const [name, length, digest] of [
     },
   )
 }
+test('encoder reports actual RSA block progress in monotonic stages', async () => {
+  const events: { stage: string; completed: number; total: number }[] = []
+  const payload = new Uint8Array(4096)
+  let state = 0x12345678
+  for (let i = 0; i < payload.length; i++) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    payload[i] = state >>> 24
+  }
+  const encrypted = await encodeGamekit413(payload, 'GamekitData413', (progress) => events.push(progress))
+  assert.equal(events[0].stage, 'compress')
+  const rsa = events.filter((e) => e.stage === 'encrypt')
+  assert.ok(rsa.length > 2)
+  assert.equal(rsa[0].completed, 0)
+  assert.equal(rsa.at(-1)?.completed, rsa.at(-1)?.total)
+  assert.ok(
+    rsa.every(
+      (e, i) =>
+        e.total === rsa[0].total && e.completed <= e.total && (!i || e.completed >= rsa[i - 1].completed),
+    ),
+  )
+  assert.equal(events.at(-1)?.stage, 'checksum')
+  assert.deepEqual(await decodeGamekit413(encrypted), payload)
+})

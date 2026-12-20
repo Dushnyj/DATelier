@@ -454,3 +454,24 @@ dialog article {
     animation: none !important;
   }
 }
+
+.exportProgress {
+  display: grid;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.exportProgress > span {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.exportProgress b {
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+.exportProgress progress {
+  inline-size: 100%;
+  block-size: 8px;
+  accent-color: var(--accent);
+}

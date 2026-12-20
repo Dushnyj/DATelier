@@ -1,26 +1,27 @@
 import type { Row } from './model.ts'
 
-interface Snapshot<R> {
+type Keyed = { id: number | string }
+interface Snapshot<R extends Keyed> {
   rows: R[]
-  id: number | null
+  id: R['id'] | null
 }
-export type History<R = Row> = Snapshot<R> & {
+export type History<R extends Keyed = Row> = Snapshot<R> & {
   past: Snapshot<R>[]
   future: Snapshot<R>[]
   saved: R[]
   group: string
   time: number
 }
-export type Action<R = Row> =
-  | { type: 'load'; rows: R[]; id?: number }
-  | { type: 'select'; id: number | null }
-  | { type: 'edit'; rows: R[]; id: number | null; group?: string; time?: number }
+export type Action<R extends Keyed = Row> =
+  | { type: 'load'; rows: R[]; id?: R['id'] }
+  | { type: 'select'; id: R['id'] | null }
+  | { type: 'edit'; rows: R[]; id: R['id'] | null; group?: string; time?: number }
   | { type: 'save' | 'undo' | 'redo' }
 
-export function initial<R extends { id: number }>(rows: R[], id?: number): History<R> {
+export function initial<R extends Keyed>(rows: R[], id?: R['id']): History<R> {
   return { rows, id: id ?? rows[0]?.id ?? null, saved: rows, past: [], future: [], group: '', time: 0 }
 }
-export function historyReducer<R extends { id: number }>(state: History<R>, action: Action<R>): History<R> {
+export function historyReducer<R extends Keyed>(state: History<R>, action: Action<R>): History<R> {
   const current = { rows: state.rows, id: state.id }
   const next = { ...state, group: '', time: 0 }
   switch (action.type) {

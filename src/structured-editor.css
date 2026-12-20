@@ -1,0 +1,448 @@
+/* All registered structured profiles share this compact ID/key dictionary. */
+.structuredDictionary .structuredRecord {
+  grid-template-columns: 90px minmax(0, 1fr);
+}
+.structuredDictionary .structuredRecord.compoundKey {
+  grid-template-columns: 90px 80px minmax(0, 1fr);
+}
+.structuredDictionary .structuredRecord.hasSecondary {
+  grid-template-columns: 90px minmax(0, 1fr) minmax(100px, 42%);
+}
+.structuredDictionary .structuredRecord.compoundKey.hasSecondary {
+  grid-template-columns: 90px 80px minmax(0, 1fr) minmax(100px, 42%);
+}
+.structuredDictionary .structuredRecord > span {
+  display: block;
+  align-content: center;
+  line-height: calc(var(--row-h) - 1px);
+}
+.structuredDictionary .structuredRecord .keyColumn {
+  text-align: center;
+  padding-inline: 5px;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.structuredDictionary .structuredRecord .keyColumn.levelColumn {
+  color: var(--soft);
+  font-size: 0.9em;
+}
+.structuredDictionary .structuredRecord .structuredCell {
+  text-align: left;
+  padding-inline: 8px;
+  color: var(--fg);
+}
+.structuredDictionary .structuredRecord .secondary {
+  color: var(--muted);
+  font-size: 0.92em;
+}
+.structuredDictionary .structuredRecord .quiet {
+  color: var(--muted);
+  font-style: italic;
+}
+.structuredDictionary .structuredRecord.head .structuredCell {
+  color: inherit;
+  font-size: inherit;
+}
+.structuredDictionary .structuredRecord.head small {
+  color: var(--muted);
+  font-weight: normal;
+  font-variant-numeric: tabular-nums;
+}
+.structuredVisibleRows {
+  position: absolute;
+  inset: 0 0 auto;
+}
+
+/* Shared inspector layout; descriptors decide which tabs and controls appear. */
+.structuredIdentity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 7px 12px;
+  padding: 10px var(--inner);
+  border-bottom: 1px solid var(--line);
+  color: var(--soft);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.structuredIdentityKeys {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.structuredIdentityKeys > span {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--raised);
+  padding: 3px 7px;
+  font-variant-numeric: tabular-nums;
+}
+.structuredIdentityKeys small {
+  color: var(--muted);
+}
+.structuredIdentityKeys b {
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--fg);
+}
+.structuredEdited {
+  color: var(--warn);
+  border-radius: 4px;
+  background: #ffd47911;
+  padding: 3px 6px;
+  margin-left: 3px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.structuredTabs {
+  column-gap: 13px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.structuredTabs button {
+  flex: none;
+}
+.structuredFields {
+  padding: 13px var(--inner) 20px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+.structuredField {
+  min-width: 0;
+}
+.structuredField.ascf,
+.structuredField.unicode,
+.structuredField.rgb,
+.structuredField.bytes,
+.structuredField.unicodeList,
+.structuredAdvancedHint {
+  grid-column: 1 / -1;
+}
+.structuredAdvancedHint {
+  border-inline-start: 2px solid #7356a1;
+  background: #30243b4d;
+  border-radius: 4px;
+  padding: 8px 10px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.structuredTextField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.structuredFieldHead,
+.structuredArrayHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
+  color: #efeef8;
+  font-size: 0.94rem;
+}
+.structuredFieldTools {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+.structuredFieldTools code {
+  color: var(--accent);
+  font-size: 10px;
+}
+.structuredFieldTools .icon {
+  width: 23px;
+  height: 22px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+}
+.structuredFieldTools .icon svg {
+  width: 13px;
+  height: 13px;
+}
+.structuredFieldTools .icon[aria-pressed='true'] {
+  border-color: #775aa3;
+  color: var(--accent);
+  background: #38294b;
+  opacity: 1;
+}
+.structuredTextValue {
+  min-height: 2.5rem;
+  padding: 8px 10px;
+  line-height: 1.45;
+  max-height: 48dvh;
+  resize: vertical;
+}
+.structuredTextValue.multiline {
+  min-height: 5.4em;
+}
+.structuredInspector [aria-invalid='true'] {
+  border-color: #ff898d;
+}
+.structuredHint,
+.structuredInvalid {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.structuredHint code {
+  color: var(--accent);
+}
+.structuredInvalid {
+  color: #ff9a9f;
+}
+
+/* ASCF technical representation is available per field, without cluttering text. */
+.structuredCodec {
+  margin-top: 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #181823;
+}
+.structuredCodec summary {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  gap: 7px;
+  padding: 3px 7px;
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--muted);
+  list-style: none;
+}
+.structuredCodec summary::-webkit-details-marker {
+  display: none;
+}
+.structuredCodec summary > svg {
+  width: 12px;
+  height: 12px;
+  transform: rotate(-90deg);
+}
+.structuredCodec[open] summary > svg {
+  transform: rotate(0);
+}
+.structuredCodec summary code {
+  color: var(--accent);
+  font-size: 11px;
+}
+.structuredCodec summary small {
+  margin-inline-start: auto;
+  font-size: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.structuredCodec summary .structuredTerm {
+  color: var(--ok);
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: 6px;
+}
+.structuredCodec summary .structuredTerm.absent {
+  color: var(--muted);
+}
+.structuredCodecBody {
+  padding: 9px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.structuredCodecModes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+.structuredCodecModes button {
+  border: 1px solid var(--input);
+  background: var(--raised);
+  border-radius: 4px;
+  min-height: 31px;
+  font-size: 12px;
+}
+.structuredCodecModes button small {
+  color: var(--muted);
+}
+.structuredCodecModes button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: #35294e;
+}
+.structuredCodecModes button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.structuredCheckbox {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  width: fit-content;
+}
+.structuredCheckbox input {
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.structuredRgb,
+.structuredBytes,
+.structuredArray {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.structuredRgbControls {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.structuredRgbPicker {
+  height: var(--control);
+  position: relative;
+  padding: 0 9px;
+  border: 1px solid var(--input);
+  background: var(--raised);
+  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.structuredRgbPicker::before {
+  content: '';
+  display: inline-block;
+  width: 19px;
+  height: 19px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px #ffffff18;
+  background: var(--selected-rgb);
+}
+.structuredRgbPicker svg {
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+}
+.structuredRgbPicker input[type='color'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.structuredRgbPicker:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.structuredRgbValues {
+  color: var(--muted);
+  font-size: 11px;
+  display: flex;
+  gap: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.structuredHex {
+  width: 100px;
+  text-align: center;
+  font-family: ui-monospace, monospace;
+}
+.structuredBytes > span > small,
+.structuredArrayHead small {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.structuredBytesGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(35px, 1fr));
+  gap: 6px;
+}
+.structuredBytesGrid .structuredInteger {
+  text-align: center;
+  font-size: 11px;
+  color: var(--muted);
+}
+.structuredBytesGrid input {
+  padding-inline: 2px;
+  text-align: center;
+  font:
+    12px ui-monospace,
+    monospace;
+}
+.structuredArray {
+  padding: 9px;
+  border: 1px solid var(--line);
+  background: #181923;
+  border-radius: 6px;
+}
+.structuredArrayHead button {
+  height: 27px;
+  font-size: 11px;
+  padding-inline: 7px;
+}
+.structuredArrayHead button svg {
+  width: 13px;
+  height: 13px;
+}
+.structuredArrayItems {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.structuredArrayRow {
+  display: flex;
+  align-items: end;
+  gap: 5px;
+}
+.structuredArrayRow > .structuredTextField {
+  flex: 1 1 auto;
+}
+.structuredArrayRow > .icon {
+  flex: 0 0 30px;
+  height: 31px;
+  margin-bottom: 2px;
+}
+.structuredArrayPager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 680px) {
+  .structuredDictionary .structuredRecord,
+  .structuredDictionary .structuredRecord.hasSecondary {
+    grid-template-columns: 79px minmax(0, 1fr);
+  }
+  .structuredDictionary .structuredRecord.compoundKey,
+  .structuredDictionary .structuredRecord.compoundKey.hasSecondary {
+    grid-template-columns: 79px 75px minmax(0, 1fr);
+  }
+  .structuredDictionary .structuredRecord .secondary {
+    display: none;
+  }
+  .structuredEdited {
+    display: none;
+  }
+  .structuredTabs {
+    gap: 6px;
+  }
+  .structuredTabs button {
+    font-size: 12px;
+    padding-inline: 4px;
+  }
+  .structuredFields {
+    gap: 10px;
+  }
+}

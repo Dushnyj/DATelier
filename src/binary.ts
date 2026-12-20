@@ -25,6 +25,26 @@ export class BinaryReader {
     return n
   }
 
+  i32() {
+    const n = this.view.getInt32(this.pos, true)
+    this.pos += 4
+    return n
+  }
+
+  get remaining() {
+    return this.view.byteLength - this.pos
+  }
+
+  // High Five UNICODE is a UINT32 byte count followed by exact UTF-16LE.
+  // Unlike ASCF, a NUL code unit is part of the text, not a length flag.
+  unicode(maxChars: number) {
+    const bytes = this.u32()
+    if (bytes % 2 !== 0 || bytes > maxChars * 2 || bytes > this.remaining) throw Error('UNICODE length')
+    const decoded = decoder.decode(new Uint8Array(this.view.buffer, this.view.byteOffset + this.pos, bytes))
+    this.pos += bytes
+    return decoded
+  }
+
   ascf(canonical = false): AscfValue {
     const h = this.u8()
     const wide = !!(h & 128)
@@ -52,8 +72,12 @@ export class BinaryReader {
 }
 
 export class BinaryWriter {
-  buffer = new Uint8Array(4096)
+  buffer: Uint8Array<ArrayBuffer>
   pos = 0
+
+  constructor(capacity = 4096) {
+    this.buffer = new Uint8Array(Math.max(1, capacity))
+  }
 
   byte(n: number) {
     if (this.pos === this.buffer.length) {
@@ -66,6 +90,15 @@ export class BinaryWriter {
 
   u32(n: number) {
     for (let i = 0; i < 32; i += 8) this.byte(n >>> i)
+  }
+
+  unicode(text: string) {
+    this.u32(text.length * 2)
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charCodeAt(i)
+      this.byte(c)
+      this.byte(c >>> 8)
+    }
   }
 
   ascf({ text, mode, terminated }: AscfValue) {
@@ -86,6 +119,6 @@ export class BinaryWriter {
   }
 
   finish() {
-    return this.buffer.slice(0, this.pos)
+    return this.pos === this.buffer.length ? this.buffer : this.buffer.slice(0, this.pos)
   }
 }

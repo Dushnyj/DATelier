@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Database, ChevronDown, Check, Search, X, FileText } from 'lucide-react'
 import { category, language, originals } from './catalog.ts'
+import { documentProfile } from './documents.ts'
+import { profileLabel } from './profiles.ts'
 import { unsaved, type Workspace } from './Workspace.ts'
 import { useT, HintButton } from './ui.tsx'
 
@@ -22,6 +24,7 @@ export function FilePicker({ workspace: { sessions, active }, change, closeTab }
       key: s.key,
       name: s.file.name,
       local: true,
+      category: profileLabel(documentProfile(s.file), t),
       detail: t('Открыт', 'Open') + ' ' + (i + 1),
       dirty: unsaved(s.history),
     })),
@@ -29,12 +32,13 @@ export function FilePicker({ workspace: { sessions, active }, change, closeTab }
       key: o.name,
       name: o.name,
       local: false,
+      category: category(o.name, t),
       detail: language(o.name),
       dirty: false,
     })),
   ]
   const filtered = entries.filter((e) =>
-    [e.name, e.detail, category(e.name, t)].join(' ').toLowerCase().includes(query.toLowerCase().trim()),
+    [e.name, e.detail, e.category].join(' ').toLowerCase().includes(query.toLowerCase().trim()),
   )
   const index = Math.max(0, Math.min(cursor, filtered.length - 1))
   function hide() {
