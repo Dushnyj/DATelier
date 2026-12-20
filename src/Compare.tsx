@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -8,56 +8,90 @@ import {
   GitCompareArrows,
   Rows3,
 } from 'lucide-react'
-import {
-  allSets,
-  color,
-  diff,
-  merge,
-  type Difference,
-  type Layout,
-  type Row,
-  type SetName,
-  type Translate,
-} from './model.ts'
+import { allSets, color, diff, merge, type Row, type SetName, type Translate } from './model.ts'
 import type { DocumentFile } from './files.ts'
-import { CompareDetails } from './CompareDetails.tsx'
+import { CompareDetails, SharedCompareDetails } from './CompareDetails.tsx'
+import type { RecordDifference, Identified } from './recordComparison.ts'
+import type { TextRow } from './textTable.ts'
+import { getTextProfile, type TextProfileId } from './profiles.ts'
+import {
+  diffText,
+  mergeText,
+  textComparisonGroups,
+  textComparisonLabels,
+  presentTextDifferences,
+  textDifferenceLabel,
+  textSideSummary,
+  type TextSetName,
+} from './textComparison.ts'
 import { comparisonLabels, sideDifferenceSummary } from './comparePresentation.ts'
 import { Modal, Query, useT } from './ui.tsx'
 import './compare-list.css'
 
-interface Props {
-  base: DocumentFile
-  rows: Row[]
-  donor?: DocumentFile
+type NamedDocument<R extends Identified> = { name: string; rows: R[] }
+type TextCompareDocument = NamedDocument<TextRow> & { profile: TextProfileId }
+
+interface Props<R extends Identified, D extends NamedDocument<R>> {
+  base: D
+  rows: R[]
+  donor?: D
   open: () => void
-  apply: (rows: Row[], id: number, n: number) => boolean
+  apply: (rows: R[], id: number, n: number) => boolean
   sourceChoices?: { key: string; label: string }[]
   chooseSource?: (key: string) => void
   busy?: boolean
   sourceLabel?: string
 }
 
-type DetailsSelection = { id: number; group?: SetName }
+type SideDisplay = {
+  context: string
+  summary: string
+  changedText?: boolean
+  color?: string
+  swatch?: { color: string; opacity: number }
+}
+
+type ComparisonAdapter<R extends Identified, D extends NamedDocument<R>, G extends string> = {
+  groups: G[]
+  labels: (t: Translate) => Record<G, string>
+  compatible: (base: D, donor: D) => boolean
+  diff: (rows: R[], other: R[], groups: G[], base: D) => RecordDifference<R, G>[]
+  merge: (rows: R[], differences: RecordDifference<R, G>[], base: D) => R[]
+  searchFields: (row: R) => string[]
+  sideDisplay: (item: RecordDifference<R, G>, side: 'base' | 'other', base: D, t: Translate) => SideDisplay
+  details: (
+    item: RecordDifference<R, G>,
+    base: D,
+    donor: D,
+    group: G | undefined,
+    close: () => void,
+    t: Translate,
+  ) => ReactNode
+  tableLabel: (t: Translate) => string
+  changeLabel?: (item: RecordDifference<R, G>, group: G, t: Translate) => string
+  transfersTranslation: (groups: G[]) => boolean
+}
+
+type DetailsSelection<G extends string> = { id: number; group?: G }
 type Viewport = { top: number; height: number; rowHeight: number }
 const defaultRowHeight = 24
 const overscan = 10
 
-function CompareSide({
+function CompareSide<R extends Identified, G extends string>({
   item,
   side,
-  layout,
+  display,
   onClick,
   t,
 }: {
-  item: Difference
+  item: RecordDifference<R, G>
   side: 'base' | 'other'
-  layout: Layout
+  display?: SideDisplay
   onClick: () => void
   t: Translate
 }) {
-  const row = item[side]
   const sideName = side === 'base' ? t('Рабочий файл', 'Working file') : t('Источник', 'Source')
-  if (!row) {
+  if (!display) {
     return (
       <button
         type="button"
@@ -70,30 +104,26 @@ function CompareSide({
       </button>
     )
   }
-  const context = row.message || t('Чат: нет текста', 'Chat: no text')
-  const summary = sideDifferenceSummary(item, side, t, layout)
-  const changedChat =
-    item.changes.includes('chat') && !!item.base && !!item.other && item.base.message !== item.other.message
-  const changedPaint = item.changes.includes('paint') && !!item.base && !!item.other
+  const { context, summary, changedText, color, swatch } = display
   return (
     <button
       type="button"
       className="compare-side"
       data-side={side}
-      data-chat-changed={changedChat}
+      data-chat-changed={!!changedText}
       aria-label={`${sideName} · #${item.id} · ${context}${summary ? ' · ' + summary : ''}`}
       title={`${context}${summary ? '\n' + summary : ''}`}
       onClick={onClick}
     >
-      <span className="compare-side-context" style={{ color: color(row) }}>
+      <span className="compare-side-context" style={color ? { color } : undefined}>
         {context}
       </span>
       {!!summary && (
         <span className="compare-side-values">
-          {changedPaint && (
+          {swatch && (
             <i
               className="swatch"
-              style={{ backgroundColor: color(row), opacity: row.opacity / 255 }}
+              style={{ backgroundColor: swatch.color, opacity: swatch.opacity }}
               aria-hidden="true"
             />
           )}
@@ -102,6 +132,86 @@ function CompareSide({
       )}
     </button>
   )
+}
+
+const systemComparison: ComparisonAdapter<Row, DocumentFile, SetName> = {
+  groups: allSets,
+  labels: comparisonLabels,
+  compatible: (base, donor) => base.layout === donor.layout,
+  diff: (rows, donor, groups, base) => diff(rows, donor, groups, base.layout),
+  merge: (rows, differences, base) => merge(rows, differences, base.layout),
+  searchFields: (row) => [row.message, row.subMessage, row.itemSound, row.type],
+  sideDisplay(item, side, base, t) {
+    const row = item[side]!
+    const changedPaint = item.changes.includes('paint') && !!item.base && !!item.other
+    return {
+      context: row.message || t('Чат: нет текста', 'Chat: no text'),
+      summary: sideDifferenceSummary(item, side, t, base.layout),
+      color: color(row),
+      changedText:
+        item.changes.includes('chat') &&
+        !!item.base &&
+        !!item.other &&
+        item.base.message !== item.other.message,
+      swatch: changedPaint ? { color: color(row), opacity: row.opacity / 255 } : undefined,
+    }
+  },
+  details(item, base, donor, initialGroup, close) {
+    return (
+      <CompareDetails
+        item={item}
+        baseName={base.name}
+        donorName={donor.name}
+        layout={base.layout}
+        initialGroup={initialGroup}
+        close={close}
+      />
+    )
+  },
+  tableLabel: (t) => t('Сравнение сообщений', 'Message comparison'),
+  transfersTranslation: (groups) => groups.includes('chat') || groups.includes('screen'),
+}
+
+const textComparison: ComparisonAdapter<TextRow, TextCompareDocument, TextSetName> = {
+  groups: textComparisonGroups,
+  labels: textComparisonLabels,
+  compatible: (base, donor) => base.profile === donor.profile,
+  diff: diffText,
+  merge: mergeText,
+  searchFields: (row) => [row.text],
+  sideDisplay(item, side, _base, t) {
+    const row = item[side]!
+    return {
+      context: row.text || t('Пусто', 'Empty'),
+      summary: textSideSummary(item, side, t),
+      changedText: !!item.base && !!item.other && item.base.text !== item.other.text,
+    }
+  },
+  details(item, base, donor, initialGroup, close, t) {
+    return (
+      <SharedCompareDetails
+        item={item}
+        baseName={base.name}
+        donorName={donor.name}
+        groups={textComparisonGroups}
+        labels={textComparisonLabels(t)}
+        fields={presentTextDifferences(item, t, getTextProfile(base.profile).field)}
+        initialGroup={initialGroup}
+        close={close}
+      />
+    )
+  },
+  tableLabel: (t) => t('Сравнение строк', 'String comparison'),
+  changeLabel: (item, _group, t) => textDifferenceLabel(item, t),
+  transfersTranslation: (groups) => groups.includes('text'),
+}
+
+export function Compare(props: Props<Row, DocumentFile>) {
+  return <CompareWorkspace {...props} adapter={systemComparison} />
+}
+
+export function TextCompare(props: Props<TextRow, TextCompareDocument>) {
+  return <CompareWorkspace {...props} adapter={textComparison} />
 }
 
 function ChoiceSelect({
@@ -138,32 +248,34 @@ function ChoiceSelect({
   )
 }
 
-export function Compare({
+function CompareWorkspace<R extends Identified, D extends NamedDocument<R>, G extends string>({
   base,
   rows,
-  donor,
+  donor: inputDonor,
   open,
   apply,
   sourceChoices = [],
   chooseSource,
   busy = false,
   sourceLabel,
-}: Props) {
+  adapter,
+}: Props<R, D> & { adapter: ComparisonAdapter<R, D, G> }) {
   const t = useT()
+  const donor = inputDonor && adapter.compatible(base, inputDonor) ? inputDonor : undefined
   const count = (n: number) => n.toLocaleString(t('ru-RU', 'en-US'))
   const [selected, setSelected] = useState<Set<number>>(new Set())
-  const [groups, setGroups] = useState<SetName[]>([...allSets])
+  const [groups, setGroups] = useState<G[]>([...adapter.groups])
   const [q, setQ] = useState('')
-  const [details, setDetails] = useState<DetailsSelection>()
+  const [details, setDetails] = useState<DetailsSelection<G>>()
   const [confirm, setConfirm] = useState(false)
   const [viewport, setViewport] = useState<Viewport>({ top: 0, height: 640, rowHeight: defaultRowHeight })
   const scroll = useRef<HTMLDivElement>(null)
   const tableHead = useRef<HTMLDivElement>(null)
   const selectAll = useRef<HTMLInputElement>(null)
-  const labels = comparisonLabels(t)
+  const labels = adapter.labels(t)
   const differences = useMemo(
-    () => (donor ? diff(rows, donor.rows, groups, base.layout) : []),
-    [donor, rows, groups, base.layout],
+    () => (donor ? adapter.diff(rows, donor.rows, groups, base) : []),
+    [donor, rows, groups, base, adapter],
   )
   const query = q.trim().toLocaleLowerCase()
   const filtered = useMemo(
@@ -171,20 +283,14 @@ export function Compare({
       differences.filter((d) =>
         [
           d.id,
-          d.base?.message,
-          d.other?.message,
-          d.base?.subMessage,
-          d.other?.subMessage,
-          d.base?.itemSound,
-          d.other?.itemSound,
-          d.base?.type,
-          d.other?.type,
+          ...(d.base ? adapter.searchFields(d.base) : []),
+          ...(d.other ? adapter.searchFields(d.other) : []),
         ]
           .join(' ')
           .toLocaleLowerCase()
           .includes(query),
       ),
-    [query, differences],
+    [query, differences, adapter],
   )
   const allowed = useMemo(() => filtered.filter((d) => d.other), [filtered])
   const chosen = useMemo(() => allowed.filter((d) => selected.has(d.id)), [allowed, selected])
@@ -248,7 +354,7 @@ export function Compare({
       return next
     })
   }
-  function changeGroup(k: SetName) {
+  function changeGroup(k: G) {
     if (busy || (groups.includes(k) && groups.length === 1)) return
     setGroups(groups.includes(k) ? groups.filter((n) => n !== k) : [...groups, k])
     setSelected(new Set())
@@ -272,6 +378,11 @@ export function Compare({
               'Records are matched by ID. Copy the selected differing fields from the source into the working file.',
             )}
           </p>
+          {inputDonor && !donor && (
+            <p className="warning">
+              {t('Источник использует другую структуру записей.', 'Source uses a different record schema.')}
+            </p>
+          )}
           <span className="compare-current-file">
             <FileText /> {t('Рабочий файл', 'Working file')} · {base.name} · {count(rows.length)}{' '}
             {t('зап.', 'records')}
@@ -286,11 +397,12 @@ export function Compare({
       </section>
     )
 
-  const fileLanguage = (name: string) => name.match(/^systemmsg-(e|ru)(?:[.-]|$)/i)?.[1]?.toLowerCase()
+  const fileLanguage = (name: string) =>
+    name.match(/^[a-z][a-z0-9_]*-(e|ru)(?:[.-]|$)/i)?.[1]?.toLowerCase()
   const baseLanguage = fileLanguage(base.name)
   const donorLanguage = fileLanguage(donor.name)
   const crossLanguage = !!baseLanguage && !!donorLanguage && baseLanguage !== donorLanguage
-  const detail = (item: Difference, group?: SetName) => setDetails({ id: item.id, group })
+  const detail = (item: RecordDifference<R, G>, group?: G) => setDetails({ id: item.id, group })
 
   return (
     <section className="panel compare-workspace">
@@ -328,12 +440,12 @@ export function Compare({
           <span className="compare-filter-label">
             {t('Поля сравнения и переноса:', 'Compare and transfer:')}
           </span>
-          {allSets.map((k) => (
+          {adapter.groups.map((k) => (
             <button
               type="button"
               key={k}
               className="outline"
-              disabled={busy}
+              disabled={busy || adapter.groups.length === 1}
               aria-pressed={groups.includes(k)}
               onClick={() => changeGroup(k)}
             >
@@ -356,7 +468,7 @@ export function Compare({
         <div
           className="compare-list-table"
           role="table"
-          aria-label={t('Сравнение сообщений', 'Message comparison')}
+          aria-label={adapter.tableLabel(t)}
           aria-rowcount={filtered.length + 1}
         >
           <div className="compare-list-head compare-list-grid" role="row" aria-rowindex={1} ref={tableHead}>
@@ -449,7 +561,7 @@ export function Compare({
                       <CompareSide
                         item={d}
                         side="base"
-                        layout={base.layout}
+                        display={d.base ? adapter.sideDisplay(d, 'base', base, t) : undefined}
                         t={t}
                         onClick={() => detail(d)}
                       />
@@ -459,7 +571,7 @@ export function Compare({
                       <CompareSide
                         item={d}
                         side="other"
-                        layout={base.layout}
+                        display={d.other ? adapter.sideDisplay(d, 'other', base, t) : undefined}
                         t={t}
                         onClick={() => detail(d)}
                       />
@@ -481,11 +593,11 @@ export function Compare({
                             key={k}
                             className={`compare-chip compare-chip-${k}`}
                             type="button"
-                            aria-label={`${labels[k]} · #${d.id}`}
-                            title={`${labels[k]} · #${d.id}`}
+                            aria-label={`${adapter.changeLabel?.(d, k, t) ?? labels[k]} · #${d.id}`}
+                            title={`${adapter.changeLabel?.(d, k, t) ?? labels[k]} · #${d.id}`}
                             onClick={() => detail(d, k)}
                           >
-                            {labels[k]}
+                            {adapter.changeLabel?.(d, k, t) ?? labels[k]}
                           </button>
                         ))
                       )}
@@ -544,16 +656,8 @@ export function Compare({
           </button>
         </div>
       </div>
-      {detailItem && (
-        <CompareDetails
-          item={detailItem}
-          baseName={base.name}
-          donorName={donor.name}
-          layout={base.layout}
-          initialGroup={details?.group}
-          close={() => setDetails(undefined)}
-        />
-      )}
+      {detailItem &&
+        adapter.details(detailItem, base, donor, details?.group, () => setDetails(undefined), t)}
       {confirm && chosen.length > 0 && (
         <Modal title={t('Перенести изменения?', 'Transfer changes?')} onClose={() => setConfirm(false)}>
           <div className="dialogBody compare-transfer-confirm">
@@ -574,15 +678,14 @@ export function Compare({
             <p>
               {t('Группы полей:', 'Field groups:')} {groups.map((g) => labels[g]).join(', ')}.
             </p>
-            {crossLanguage &&
-              (groups.includes('chat') || groups.includes('screen') || chosen.some((d) => !d.base)) && (
-                <p className="warning">
-                  {t(
-                    'Вы сравниваете файлы разных языков. Перенос текста или новых записей может заменить перевод и режим кодировки.',
-                    'The files use different languages. Transferring text or new records may replace a translation and its encoding mode.',
-                  )}
-                </p>
-              )}
+            {crossLanguage && (adapter.transfersTranslation(groups) || chosen.some((d) => !d.base)) && (
+              <p className="warning">
+                {t(
+                  'Вы сравниваете файлы разных языков. Перенос текста или новых записей может заменить перевод и режим кодировки.',
+                  'The files use different languages. Transferring text or new records may replace a translation and its encoding mode.',
+                )}
+              </p>
+            )}
             <p className="muted">
               {t(
                 'Новые записи будут скопированы полностью. Записи, отсутствующие в источнике, не удаляются. Изменения можно отменить.',
@@ -598,7 +701,7 @@ export function Compare({
                 className="primary"
                 disabled={busy}
                 onClick={() => {
-                  const success = apply(merge(rows, chosen, base.layout), chosen[0].id, chosen.length)
+                  const success = apply(adapter.merge(rows, chosen, base), chosen[0].id, chosen.length)
                   setConfirm(false)
                   if (success) setSelected(new Set())
                 }}

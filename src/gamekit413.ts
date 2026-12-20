@@ -3,6 +3,8 @@ import { MAX_BYTES } from './model.ts'
 
 const name = 'GamekitData413'
 const header = Uint8Array.from([...name].flatMap((char) => [char.charCodeAt(0), 0]))
+const legacyCrcHeader = Uint8Array.from([...'Lineage2Ver413'].flatMap((char) => [char.charCodeAt(0), 0]))
+export type GamekitCrcProfile = 'GamekitData413' | 'Lineage2Ver413'
 const cipherSize = 128
 const plainSize = 125
 const chunkSize = 124
@@ -36,9 +38,13 @@ const crcTable = Uint32Array.from({ length: 256 }, (_, i) => {
   for (let bit = 0; bit < 8; bit++) i = (i >>> 1) ^ (i & 1 ? 0xedb88320 : 0)
   return i >>> 0
 })
-function crc32(data: Uint8Array) {
+function crc32(data: Uint8Array, profile: GamekitCrcProfile) {
   let crc = 0xffffffff
-  for (const byte of data) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 255]
+  // Some original High Five files have the Gamekit header on disk but use
+  // the checksum of the original Lineage2Ver413 header before its replacement.
+  const prefix = profile === 'Lineage2Ver413' ? legacyCrcHeader : header
+  for (const byte of prefix) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 255]
+  for (const byte of data.subarray(header.length)) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 255]
   return (crc ^ 0xffffffff) >>> 0
 }
 
@@ -122,7 +128,9 @@ async function collect(stream: ReadableStream<Uint8Array>, limit: number, overfl
   return result
 }
 
-export async function decodeGamekit413(data: Uint8Array): Promise<Uint8Array> {
+export async function decodeGamekit413WithProfile(
+  data: Uint8Array,
+): Promise<{ payload: Uint8Array; crcProfile: GamekitCrcProfile }> {
   if (!isGamekit413(data)) throw new Gamekit413Error('Invalid container header.')
   if (data.length > MAX_BYTES) throw new Gamekit413Error('Container exceeds 32 MiB.')
   const end = data.length - tailSize
@@ -130,7 +138,12 @@ export async function decodeGamekit413(data: Uint8Array): Promise<Uint8Array> {
   const blockBytes = end - header.length
   if (blockBytes % cipherSize) throw new Gamekit413Error('RSA stream is not divisible by 128 bytes.')
   const expectedCrc = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(end + 12, true)
-  if (crc32(data.subarray(0, end)) !== expectedCrc) throw new Gamekit413Error('CRC32 mismatch.')
+  const envelope = data.subarray(0, end)
+  let crcProfile: GamekitCrcProfile = 'GamekitData413'
+  if (crc32(envelope, crcProfile) !== expectedCrc) {
+    crcProfile = 'Lineage2Ver413'
+    if (crc32(envelope, crcProfile) !== expectedCrc) throw new Gamekit413Error('CRC32 mismatch.')
+  }
 
   const outer = new Uint8Array((blockBytes / cipherSize) * chunkSize)
   let used = 0
@@ -162,10 +175,17 @@ export async function decodeGamekit413(data: Uint8Array): Promise<Uint8Array> {
     throw new Gamekit413Error('Invalid zlib stream.')
   }
   if (payload.length !== expectedSize) throw new Gamekit413Error('Decompressed payload size mismatch.')
-  return payload
+  return { payload, crcProfile }
 }
 
-export async function encodeGamekit413(payload: Uint8Array): Promise<Uint8Array> {
+export async function decodeGamekit413(data: Uint8Array): Promise<Uint8Array> {
+  return (await decodeGamekit413WithProfile(data)).payload
+}
+
+export async function encodeGamekit413(
+  payload: Uint8Array,
+  crcProfile: GamekitCrcProfile = 'GamekitData413',
+): Promise<Uint8Array> {
   if (payload.length > MAX_BYTES) throw new Gamekit413Error('Payload exceeds 32 MiB.')
   let compressed: Uint8Array
   try {
@@ -197,6 +217,6 @@ export async function encodeGamekit413(payload: Uint8Array): Promise<Uint8Array>
     const pause = yieldTask()
     if (pause) await pause
   }
-  new DataView(out.buffer).setUint32(end + 12, crc32(out.subarray(0, end)), true)
+  new DataView(out.buffer).setUint32(end + 12, crc32(out.subarray(0, end), crcProfile), true)
   return out
 }

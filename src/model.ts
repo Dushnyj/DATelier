@@ -1,3 +1,11 @@
+import {
+  compareRecords,
+  mergeRecords,
+  indexRecords,
+  recordChanges,
+  type RecordDifference,
+} from './recordComparison.ts'
+
 export type Language = 'ru' | 'en'
 export type Translate = (ru: string, en: string) => string
 export type Layout = 'Interlude' | 'TheSourceOfFlame'
@@ -215,47 +223,15 @@ function comparedFields(group: SetName, layout?: Layout): readonly (keyof Row)[]
 }
 export const same = (a: Row, b?: Row, keys: readonly (keyof Row)[] = fields) =>
   a === b || (!!b && keys.every((k) => a[k] === b[k]))
-export const indexRows = (rows: Row[]) => new Map(rows.map((r) => [r.id, r]))
+export const indexRows = (rows: Row[]) => indexRecords(rows)
 
-export type Difference = { id: number; base?: Row; other?: Row; changes: SetName[] }
+export type Difference = RecordDifference<Row, SetName>
 export function diff(base: Row[], other: Row[], groups: SetName[], layout?: Layout): Difference[] {
-  const a = indexRows(base),
-    b = indexRows(other)
-  const ids = new Set([...a.keys(), ...b.keys()])
-  const result: Difference[] = []
-  const groupKeys = groups.map((group) => ({ group, fields: comparedFields(group, layout) }))
-  for (const id of ids) {
-    const before = a.get(id),
-      after = b.get(id)
-    const changes =
-      before && after
-        ? groupKeys.filter(({ fields }) => !same(before, after, fields)).map(({ group }) => group)
-        : groups
-    if (changes.length) result.push({ id, base: before, other: after, changes })
-  }
-  return result.sort((l, r) => l.id - r.id)
+  return compareRecords(base, other, groups, (group) => comparedFields(group, layout))
 }
-// Merges only explicitly selected properties. Donor-only records are copied as complete records.
 export function merge(base: Row[], changes: Difference[], layout?: Layout) {
-  const map = indexRows(base)
-  for (const { id, other, changes: keys } of changes) {
-    if (!other) continue
-    const old = map.get(id)
-    if (!old) {
-      map.set(id, { ...other })
-      continue
-    }
-    const picked = keys.flatMap((k) => comparedFields(k, layout))
-    map.set(id, { ...old, ...Object.fromEntries(picked.map((k) => [k, other[k]])) })
-  }
-  return [...map.values()]
+  return mergeRecords(base, changes, (group) => comparedFields(group, layout))
 }
 export function changedIds(rows: Row[], baseline: Map<number, Row>) {
-  const ids = new Set<number>(),
-    removed = new Set(baseline.keys())
-  for (const row of rows) {
-    removed.delete(row.id)
-    if (!same(row, baseline.get(row.id))) ids.add(row.id)
-  }
-  return { ids, removed, count: ids.size + removed.size }
+  return recordChanges(rows, baseline, same)
 }

@@ -4,7 +4,6 @@ import {
   bgraOrder,
   blank,
   MAX_ROWS,
-  MAX_TEXT,
   modeKey,
   isFlame,
   validate,
@@ -13,43 +12,14 @@ import {
   type StringKey,
   type Translate,
 } from './model.ts'
+import { BinaryReader, BinaryWriter, safePackage } from './binary.ts'
 
-const decoder = new TextDecoder('utf-16le', { fatal: true, ignoreBOM: true })
-const trailer = 'SafePackage'
-class Reader {
-  view: DataView
-  pos = 0
-  constructor(data: Uint8Array) {
-    this.view = new DataView(data.buffer, data.byteOffset, data.byteLength)
-  }
-  u8() {
-    return this.view.getUint8(this.pos++)
-  }
-  u32() {
-    const n = this.view.getUint32(this.pos, true)
-    this.pos += 4
-    return n
-  }
+class Reader extends BinaryReader {
   string() {
-    const h = this.u8(),
-      wide = !!(h & 128)
-    const size = (h & 63) + (h & 64 ? this.u8() * 64 : 0)
-    let text = ''
-    if (size > 0) {
-      if (wide) {
-        const n = (size - 1) * 2
-        if (n + 2 > this.view.byteLength - this.pos) throw Error('ASCF')
-        text = decoder.decode(new Uint8Array(this.view.buffer, this.view.byteOffset + this.pos, n))
-        this.pos += n
-        if (this.u8()) throw Error('UTF-16')
-      } else {
-        const bytes = new Uint8Array(this.view.buffer, this.view.byteOffset + this.pos, size - 1)
-        text = String.fromCharCode(...bytes)
-        this.pos += size - 1
-      }
-      if (this.u8() !== 0) throw Error('ASCF')
-    }
-    return { text, mode: wide ? ('u' as const) : ('a' as const) }
+    const { text, mode, terminated } = this.ascf()
+    // Both supported SystemMsg layouts require a terminator on nonempty strings.
+    if (text && !terminated) throw Error('ASCF')
+    return { text, mode }
   }
   field(row: Row, key: StringKey) {
     const { text, mode } = this.string()
@@ -91,7 +61,7 @@ function parseLayout(data: Uint8Array, layout: Layout) {
     s.field(row, 'type')
     rows.push(row)
   }
-  if (s.string().text !== trailer || s.pos !== data.length) throw Error('End')
+  if (s.string().text !== safePackage || s.pos !== data.length) throw Error('End')
   return rows
 }
 export function readPlain(data: Uint8Array, t: Translate, expected?: Layout) {
@@ -114,30 +84,9 @@ export function readPlain(data: Uint8Array, t: Translate, expected?: Layout) {
   )
 }
 
-class Writer {
-  buffer = new Uint8Array(4096)
-  pos = 0
-  byte(n: number) {
-    if (this.pos === this.buffer.length) {
-      const grown = new Uint8Array(this.pos * 2)
-      grown.set(this.buffer)
-      this.buffer = grown
-    }
-    this.buffer[this.pos++] = n
-  }
-  u32(n: number) {
-    for (let i = 0; i < 32; i += 8) this.byte(n >>> i)
-  }
+class Writer extends BinaryWriter {
   string(s: string, wide = false) {
-    if (s.length > MAX_TEXT) throw Error('ASCF')
-    const n = s.length ? s.length + 1 : 0
-    this.byte((wide ? 128 : 0) | (n > 63 ? 64 : 0) | (n & 63))
-    if (n > 63) this.byte(n >>> 6)
-    for (let i = 0; i < n; i++) {
-      const c = i === n - 1 ? 0 : s.charCodeAt(i)
-      this.byte(c)
-      if (wide) this.byte(c >>> 8)
-    }
+    this.ascf({ text: s, mode: wide ? 'u' : 'a', terminated: !!s })
   }
   field(row: Row, key: StringKey) {
     this.string(row[key], row[modeKey(key)] === 'u')
@@ -174,6 +123,6 @@ export function writePlain(rows: Row[], layout: Layout) {
     }
     out.field(r, 'type')
   }
-  out.string(trailer)
-  return out.buffer.slice(0, out.pos)
+  out.writeSafePackage()
+  return out.finish()
 }

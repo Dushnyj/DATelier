@@ -1,0 +1,304 @@
+import { MAX_BYTES, MAX_ROWS, u32, type Format, type Translate } from './model.ts'
+import { readPlain } from './plain.ts'
+import { filename, makeFile, parseFile, type DocumentFile } from './files.ts'
+import {
+  decodeGamekit413WithProfile,
+  encodeGamekit413,
+  isGamekit413,
+  type GamekitCrcProfile,
+} from './gamekit413.ts'
+import { readTextTable, writeTextTable, validateTextRows, type TextRow } from './textTable.ts'
+import {
+  getTextProfile,
+  isTextProfile,
+  profileForFilename,
+  profileIds,
+  textProfiles,
+  type ProfileId,
+  type TextProfileId,
+} from './profiles.ts'
+
+export type TextDocumentFile = {
+  kind: 'text'
+  name: string
+  profile: TextProfileId
+  rows: TextRow[]
+  format: Format
+  container?: 'GamekitData413'
+  crcProfile?: GamekitCrcProfile
+  original?: Uint8Array
+}
+export type EditableDocument = DocumentFile | TextDocumentFile
+export function isTextDocument(doc: EditableDocument): doc is TextDocumentFile {
+  return 'kind' in doc && doc.kind === 'text'
+}
+export function documentProfile(doc: EditableDocument): ProfileId {
+  return isTextDocument(doc) ? doc.profile : 'systemmsg'
+}
+export function compatible(a: EditableDocument, b: EditableDocument) {
+  return isTextDocument(a)
+    ? isTextDocument(b) && a.profile === b.profile
+    : !isTextDocument(b) && a.layout === b.layout
+}
+export function createDocument(name: string, profile: ProfileId): EditableDocument {
+  const base = { name: filename(name, 'dat'), format: 'dat' as const, container: 'GamekitData413' as const }
+  return profile === 'systemmsg'
+    ? { ...base, layout: 'Interlude', rows: [] }
+    : { ...base, kind: 'text', profile, crcProfile: getTextProfile(profile).crcProfile, rows: [] }
+}
+export const sameText = (a: TextRow, b?: TextRow) =>
+  a === b ||
+  (!!b && a.id === b.id && a.text === b.text && a.mode === b.mode && a.terminated === b.terminated)
+
+export function recordCount(n: number, t: Translate) {
+  const singular = n % 10 === 1 && n % 100 !== 11
+  const few = n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14)
+  return n + ' ' + t(singular ? 'запись' : few ? 'записи' : 'записей', n === 1 ? 'record' : 'records')
+}
+
+const utf8 = new TextEncoder()
+function tooLarge(t: Translate) {
+  return Error(t('Нужен непустой файл до 32 МБ.', 'Choose a non-empty file up to 32 MB.'))
+}
+function readText(data: Uint8Array, t: Translate) {
+  try {
+    return new TextDecoder(data[0] === 255 && data[1] === 254 ? 'utf-16le' : 'utf-8', {
+      fatal: true,
+    }).decode(data)
+  } catch {
+    throw Error(t('Нужна кодировка UTF-8 или UTF-16 LE с BOM.', 'Expected UTF-8 or UTF-16 LE with BOM.'))
+  }
+}
+function projectError(t: Translate) {
+  return Error(
+    t('Некорректный проект текстовой таблицы DATelier v1.', 'Invalid DATelier v1 text table project.'),
+  )
+}
+function parseTextProject(name: string, data: unknown, t: Translate): TextDocumentFile {
+  if (!data || typeof data !== 'object') throw projectError(t)
+  const object = data as Record<string, unknown>
+  const { datelier, profile, rows, container, crcProfile } = object
+  if (
+    datelier !== 1 ||
+    !isTextProfile(profile) ||
+    !Array.isArray(rows) ||
+    (container !== undefined && container !== 'GamekitData413') ||
+    (crcProfile !== undefined &&
+      (container !== 'GamekitData413' ||
+        (crcProfile !== 'GamekitData413' && crcProfile !== 'Lineage2Ver413'))) ||
+    rows.some(
+      (r) =>
+        !r ||
+        typeof r !== 'object' ||
+        Object.keys(r).some((k) => !['id', 'text', 'mode', 'terminated'].includes(k)),
+    )
+  )
+    throw projectError(t)
+  validateTextRows(rows, t)
+  return { kind: 'text', name, profile, rows, format: 'json', container, crcProfile } as TextDocumentFile
+}
+// TSV uses the explicit ASCF a,/u, prefix, escaped control characters, and an optional final \0.
+// Escape backslashes too so literal "\0" and terminal presence never collapse into each other.
+function escapeCell(text: string) {
+  return text.replace(/[\\\r\n\t]/g, (c) => ({ '\\': '\\\\', '\r': '\\r', '\n': '\\n', '\t': '\\t' })[c]!)
+}
+function readCell(value: string) {
+  const prefix = value.slice(0, 2)
+  if (prefix !== 'a,' && prefix !== 'u,') throw Error('ASCF')
+  let text = '',
+    terminated = false
+  for (let i = 2; i < value.length; i++) {
+    if (value[i] !== '\\') {
+      text += value[i]
+      continue
+    }
+    const c = value[++i]
+    if (c === '0' && i === value.length - 1) terminated = true
+    else if (c === '\\') text += '\\'
+    else if (c === 'r') text += '\r'
+    else if (c === 'n') text += '\n'
+    else if (c === 't') text += '\t'
+    else throw Error('ASCF escape')
+  }
+  return { text, mode: prefix[0] as TextRow['mode'], terminated }
+}
+function parseTextTsv(
+  name: string,
+  data: Uint8Array,
+  profile: TextProfileId,
+  t: Translate,
+): TextDocumentFile {
+  const definition = getTextProfile(profile)
+  const lines = readText(data, t)
+    .replace(/(?:\r?\n)+$/, '')
+    .split(/\r?\n/)
+  if (lines.shift() !== 'id\t' + definition.field || lines.length > MAX_ROWS)
+    throw Error(t('Ожидается заголовок таблицы: ', 'Expected table header: ') + 'id · ' + definition.field)
+  const rows = lines.map((line, i) => {
+    try {
+      const cells = line.split('\t')
+      if (cells.length !== 2 || !/^\d+$/.test(cells[0]) || !u32(Number(cells[0]))) throw Error('ID')
+      return { id: Number(cells[0]), ...readCell(cells[1]) }
+    } catch {
+      throw Error(t('Некорректная запись, строка ', 'Invalid record, line ') + (i + 2))
+    }
+  })
+  validateTextRows(rows, t)
+  return {
+    kind: 'text',
+    profile,
+    name,
+    rows,
+    format: 'txt',
+    container: 'GamekitData413',
+    crcProfile: definition.crcProfile,
+  }
+}
+export class ProfileRequiredError extends Error {
+  readonly candidates: ProfileId[]
+  constructor(candidates: ProfileId[], t: Translate) {
+    super(t('Выберите тип таблицы.', 'Choose the table type.'))
+    this.candidates = candidates
+  }
+}
+async function parseTextDat(
+  name: string,
+  data: Uint8Array,
+  profile: TextProfileId,
+  t: Translate,
+): Promise<TextDocumentFile> {
+  if (isGamekit413(data)) {
+    const { payload, crcProfile } = await decodeGamekit413WithProfile(data)
+    return {
+      kind: 'text',
+      name,
+      profile,
+      rows: readTextTable(payload, t),
+      format: 'dat',
+      container: 'GamekitData413',
+      crcProfile,
+      original: data,
+    }
+  }
+  return { kind: 'text', name, profile, rows: readTextTable(data, t), format: 'dat', original: data }
+}
+export async function parseDocument(
+  name: string,
+  data: Uint8Array,
+  t: Translate,
+  context?: ProfileId,
+): Promise<EditableDocument> {
+  if (!data.length || data.length > MAX_BYTES) throw tooLarge(t)
+  const utf16 = data[0] === 255 && data[1] === 254
+  const start = new TextDecoder(utf16 ? 'utf-16le' : 'utf-8').decode(data.slice(0, 128)).trimStart()
+  // Projects carry their schema explicitly, independently of the download filename.
+  if (start.startsWith('{') && !start.includes('\x00')) {
+    let object: unknown
+    try {
+      object = JSON.parse(readText(data, t))
+    } catch {
+      throw projectError(t)
+    }
+    if (object && typeof object === 'object' && 'profile' in object)
+      return parseTextProject(name, object, t)
+    return parseFile(name, data, t)
+  }
+  const inferred = profileForFilename(name)
+  const profile = inferred ?? context
+  const encrypted = isGamekit413(data)
+  const table = !encrypted && (/\.(txt|tsv)$/i.test(name) || start.startsWith('id\t'))
+  if (isTextProfile(profile))
+    return table ? parseTextTsv(name, data, profile, t) : parseTextDat(name, data, profile, t)
+  if (profile === 'systemmsg') return parseFile(name, data, t)
+  // Resolve a renamed encrypted file from one verified, decrypted payload.
+  // Never try the RSA/zlib decoder twice just to detect the record shape.
+  if (encrypted) {
+    const { payload, crcProfile } = await decodeGamekit413WithProfile(data)
+    let system
+    try {
+      system = readPlain(payload, t, 'Interlude')
+    } catch {
+      readTextTable(payload, t)
+      throw new ProfileRequiredError(Object.keys(textProfiles) as TextProfileId[], t)
+    }
+    if (!system.rows.length) throw new ProfileRequiredError(profileIds, t)
+    return { name, ...system, format: 'dat', container: 'GamekitData413', crcProfile, original: data }
+  }
+  let system
+  try {
+    system = await parseFile(name, data, t)
+  } catch (originalError) {
+    // All four text families have identical binary structures. A renamed file can
+    // be validated, but its identity must come from an explicit user choice.
+    const candidates = Object.values(textProfiles).filter(
+      (p) =>
+        !table ||
+        start.startsWith('id\t' + p.field + '\n') ||
+        start.startsWith('id\t' + p.field + '\r\n') ||
+        start === 'id\t' + p.field,
+    )
+    if (!candidates.length) throw originalError
+    try {
+      if (table) parseTextTsv(name, data, candidates[0].id, t)
+      else readTextTable(data, t)
+    } catch {
+      throw originalError
+    }
+    throw new ProfileRequiredError(
+      candidates.map((p) => p.id),
+      t,
+    )
+  }
+  if (system.format === 'dat' && !system.rows.length) {
+    // All supported schemas have the same empty record table.
+    try {
+      readTextTable(data, t)
+    } catch {
+      return system
+    }
+    throw new ProfileRequiredError(profileIds, t)
+  }
+  return system
+}
+export async function readDocument(file: File, t: Translate, context?: ProfileId) {
+  if (file.size > MAX_BYTES) throw tooLarge(t)
+  return parseDocument(file.name, new Uint8Array(await file.arrayBuffer()), t, context)
+}
+export async function makeTextFile(doc: TextDocumentFile, rows: TextRow[], format: Format, t: Translate) {
+  validateTextRows(rows, t)
+  let bytes: Uint8Array
+  if (format === 'json') {
+    bytes = utf8.encode(
+      JSON.stringify(
+        { datelier: 1, profile: doc.profile, container: doc.container, crcProfile: doc.crcProfile, rows },
+        null,
+        2,
+      ) + '\n',
+    )
+  } else if (format === 'txt') {
+    bytes = utf8.encode(
+      [
+        'id\t' + getTextProfile(doc.profile).field,
+        ...rows.map((r) => r.id + '\t' + r.mode + ',' + escapeCell(r.text) + (r.terminated ? '\\0' : '')),
+      ].join('\n') + '\n',
+    )
+  } else if (doc.original && doc.format === 'dat' && rows === doc.rows) {
+    bytes = doc.original
+  } else {
+    bytes = writeTextTable(rows, t)
+    if (bytes.length > MAX_BYTES) throw tooLarge(t)
+    if (doc.container === 'GamekitData413')
+      bytes = await encodeGamekit413(bytes, doc.crcProfile ?? getTextProfile(doc.profile).crcProfile)
+  }
+  if (bytes.length > MAX_BYTES) throw tooLarge(t)
+  return bytes
+}
+
+// The common export entry point keeps the per-schema codecs strongly typed.
+export type ExportSource =
+  | { kind: 'systemmsg'; doc: DocumentFile; rows: DocumentFile['rows'] }
+  | { kind: 'text'; doc: TextDocumentFile; rows: TextRow[] }
+export const makeDocument = (source: ExportSource, format: Format, t: Translate) =>
+  source.kind === 'text'
+    ? makeTextFile(source.doc, source.rows, format, t)
+    : makeFile(source.doc, source.rows, format, t)

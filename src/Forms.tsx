@@ -11,31 +11,85 @@ import {
   type Format,
 } from './model.ts'
 import { AlertLine, Dropdown, Modal, useT } from './ui.tsx'
-import { makeFile, filename, type DocumentFile } from './files.ts'
+import { filename } from './files.ts'
+import {
+  createDocument,
+  documentProfile,
+  makeDocument,
+  type EditableDocument,
+  type ExportSource,
+} from './documents.ts'
+import { profileForFilename, profileLabel, type ProfileId } from './profiles.ts'
+import { blankTextRow, type TextRow } from './textTable.ts'
 import { download } from './catalog.ts'
 
 type Close = { close: () => void }
+export function ImportProfile({
+  name,
+  candidates,
+  preferred,
+  close,
+  submit,
+}: {
+  name: string
+  candidates: ProfileId[]
+  preferred: ProfileId
+  submit: (profile: ProfileId) => void
+} & Close) {
+  const t = useT()
+  const [profile, setProfile] = useState(candidates.includes(preferred) ? preferred : candidates[0])
+  return (
+    <Modal title={t('Тип таблицы DAT', 'DAT table type')} onClose={close}>
+      <form
+        className="dialogBody stack"
+        onSubmit={(e) => {
+          e.preventDefault()
+          submit(profile)
+        }}
+      >
+        <strong>{name}</strong>
+        <p className="muted">
+          {t(
+            'Имя файла не определяет тип записей. Выберите, к какой таблице относится этот файл.',
+            'The filename does not identify the record type. Choose which table this file belongs to.',
+          )}
+        </p>
+        <Dropdown
+          label={t('Тип таблицы', 'Table type')}
+          value={profile}
+          options={candidates.map((id) => [id, id + ' · ' + profileLabel(id, t)])}
+          onChange={(v) => setProfile(v as ProfileId)}
+        />
+        <div className="actions">
+          <button type="button" className="outline" onClick={close}>
+            {t('Отмена', 'Cancel')}
+          </button>
+          <button type="submit" className="primary">
+            {t('Открыть', 'Open')}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
 export function NewFile({
   close,
   empty,
   initialName,
-}: { initialName: string; empty: (d: DocumentFile) => void } & Close) {
+  initialProfile,
+}: { initialName: string; initialProfile: ProfileId; empty: (d: EditableDocument) => void } & Close) {
   const t = useT(),
     [name, setName] = useState(initialName)
+  const normalized = filename(name.trim(), 'dat')
+  const profile = profileForFilename(normalized) ?? initialProfile
+  const valid = !!name.trim() && !/[<>:"/\\|?*]/.test(name)
   return (
     <Modal title={t('Новый документ', 'New document')} onClose={close}>
       <form
         className="dialogBody stack"
         onSubmit={(e) => {
           e.preventDefault()
-          if (name.trim())
-            empty({
-              name: filename(name.trim(), 'dat'),
-              rows: [],
-              format: 'dat',
-              layout: 'Interlude',
-              container: 'GamekitData413',
-            })
+          if (valid) empty(createDocument(normalized, profile))
         }}
       >
         <label className="field">
@@ -45,7 +99,11 @@ export function NewFile({
         <div className="field">
           <span>{t('Формат файла', 'File format')}</span>
           <div className="newProfile">
-            <strong>{layoutLabel('Interlude')}</strong>
+            <strong>
+              {profile === 'systemmsg'
+                ? layoutLabel('Interlude')
+                : profileLabel(profile, t) + ' · High Five'}
+            </strong>
             <span>GamekitData413</span>
           </div>
         </div>
@@ -53,7 +111,7 @@ export function NewFile({
           <button type="button" className="outline" onClick={close}>
             {t('Отмена', 'Cancel')}
           </button>
-          <button type="submit" className="primary" disabled={!name.trim()}>
+          <button type="submit" className="primary" disabled={!valid}>
             {t('Создать', 'Create')}
           </button>
         </div>
@@ -62,29 +120,35 @@ export function NewFile({
   )
 }
 export function ExportDialog({
-  doc,
-  rows,
+  source,
   baseline,
   close,
   done,
-}: { doc: DocumentFile; rows: Row[]; baseline: Map<number, Row>; done: () => void } & Close) {
+}: { source: ExportSource; baseline: Map<number, Row>; done: () => void } & Close) {
+  const { doc, rows } = source
   const t = useT(),
     [format, setFormat] = useState<Format>(doc.format === 'txt' ? 'dat' : doc.format)
   const [name, setName] = useState(doc.name.replace(/\.[^.]+$/, '') + '-edited')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const inFlight = useRef(false)
-  const warnings = rows.filter((r) => missingTokens(baseline.get(r.id), r).length)
+  const warnings =
+    source.kind === 'systemmsg'
+      ? source.rows.filter((r) => missingTokens(baseline.get(r.id), r).length)
+      : []
   const options: [Format, string][] = [
     [
       'dat',
       doc.container === 'GamekitData413'
         ? 'DAT · GamekitData413'
-        : t('DAT · открытый SystemMsg', 'DAT · plain SystemMsg'),
+        : source.kind === 'text'
+          ? t('DAT · открытая таблица', 'DAT · plain table')
+          : t('DAT · открытый SystemMsg', 'DAT · plain SystemMsg'),
     ],
     ['json', t('JSON · проект DATelier', 'JSON · DATelier project')],
   ]
-  if (!isFlame(doc.layout)) options.splice(1, 0, ['txt', 'TXT · FileEdit (TSV)'])
+  if (source.kind === 'text') options.splice(1, 0, ['txt', 'TXT · TSV'])
+  else if (!isFlame(source.doc.layout)) options.splice(1, 0, ['txt', 'TXT · FileEdit (TSV)'])
   async function save() {
     if (inFlight.current) return
     inFlight.current = true
@@ -93,8 +157,16 @@ export function ExportDialog({
     try {
       if (!name.trim() || /[<>:"/\\|?*]/.test(name))
         throw Error(t('Укажите корректное имя файла.', 'Enter a valid filename.'))
-      const bytes = await makeFile(doc, rows, format, t)
       const file = name.trim().replace(/\.(dat|txt|tsv|json)$/i, '') + '.' + format
+      const namedProfile = profileForFilename(file)
+      if (format !== 'json' && namedProfile && namedProfile !== documentProfile(doc))
+        throw Error(
+          t(
+            'Имя файла соответствует другому типу таблицы.',
+            'The filename belongs to a different table type.',
+          ),
+        )
+      const bytes = await makeDocument(source, format, t)
       download(new Blob([new Uint8Array(bytes)], { type: 'application/octet-stream' }), file)
       done()
     } catch (e) {
@@ -147,14 +219,19 @@ export function ExportDialog({
                   'GamekitData413 client DAT. Records are packed and encoded when downloaded.',
                 )
               : t(
-                  'Открытый двоичный SystemMsg. Это не клиентский формат GamekitData413.',
-                  'Plain binary SystemMsg. This is not the client’s GamekitData413 format.',
+                  'Открытая двоичная таблица. Это не клиентский формат GamekitData413.',
+                  'Plain binary table. This is not the client’s GamekitData413 format.',
                 )
             : format === 'txt'
-              ? t(
-                  '17 столбцов, разделитель — табуляция. Сохраняются служебные поля и кодировки строк.',
-                  '17 tab-separated columns, preserving service fields and string modes.',
-                )
+              ? source.kind === 'text'
+                ? t(
+                    'Два столбца: ID и строка ASCF. Сохраняются кодировка, терминатор и специальные символы.',
+                    'Two columns: ID and ASCF string. Preserves encoding, terminator and special characters.',
+                  )
+                : t(
+                    '17 столбцов, разделитель — табуляция. Сохраняются служебные поля и кодировки строк.',
+                    '17 tab-separated columns, preserving service fields and string modes.',
+                  )
               : t(
                   'Документ со всеми полями для повторного открытия в DATelier.',
                   'All fields are preserved for reopening in DATelier.',
@@ -187,13 +264,51 @@ export function ExportDialog({
   )
 }
 
-export function RowDialog({
+type RowDialogProps<R> = { existing: R[]; documentName: string; from?: R; submit: (r: R) => void } & Close
+export function RowDialog({ existing, documentName, from, submit, close }: RowDialogProps<Row>) {
+  const t = useT()
+  return (
+    <IdDialog
+      existing={existing}
+      close={close}
+      title={
+        from ? t('Дублировать сообщение', 'Duplicate message') : t('Добавить сообщение', 'Add message')
+      }
+      submit={(id) =>
+        submit(
+          from
+            ? { ...from, id }
+            : { ...blank(id), messageMode: defaultMessageMode(existing, documentName) },
+        )
+      }
+    />
+  )
+}
+export function TextRowDialog({ existing, documentName, from, submit, close }: RowDialogProps<TextRow>) {
+  const t = useT()
+  const nonempty = existing.filter((r) => r.text)
+  const mode = nonempty.length
+    ? nonempty.filter((r) => r.mode === 'a').length > nonempty.length / 2
+      ? 'a'
+      : 'u'
+    : /-e(?:[.\-]|$)/i.test(documentName)
+      ? 'a'
+      : 'u'
+  return (
+    <IdDialog
+      existing={existing}
+      close={close}
+      title={from ? t('Дублировать запись', 'Duplicate record') : t('Добавить запись', 'Add record')}
+      submit={(id) => submit(from ? { ...from, id } : blankTextRow(id, mode))}
+    />
+  )
+}
+function IdDialog({
   close,
   existing,
-  documentName,
-  from,
+  title,
   submit,
-}: { existing: Row[]; documentName: string; from?: Row; submit: (r: Row) => void } & Close) {
+}: { existing: { id: number }[]; title: string; submit: (id: number) => void } & Close) {
   const t = useT()
   const [id, change] = useState(() => String(existing.reduce((a, r) => Math.max(a, r.id + 1), 1)))
   const error =
@@ -203,22 +318,12 @@ export function RowDialog({
         ? t('Такой ID уже существует.', 'This ID already exists.')
         : ''
   return (
-    <Modal
-      title={
-        from ? t('Дублировать сообщение', 'Duplicate message') : t('Добавить сообщение', 'Add message')
-      }
-      onClose={close}
-    >
+    <Modal title={title} onClose={close}>
       <form
         className="dialogBody stack"
         onSubmit={(e) => {
           e.preventDefault()
-          if (!error)
-            submit(
-              from
-                ? { ...from, id: +id }
-                : { ...blank(+id), messageMode: defaultMessageMode(existing, documentName) },
-            )
+          if (!error) submit(+id)
         }}
       >
         <label className="field">
@@ -249,7 +354,7 @@ export function Help({ close }: Close) {
   return (
     <Modal title={t('Справка', 'Help') + ' · DATelier'} onClose={close}>
       <div className="dialogBody help">
-        <h3>SystemMsg · Scryde High Five</h3>
+        <h3>DATelier · Scryde High Five</h3>
         <p>
           {t(
             'Редактор в первую очередь адаптирован под Scryde High Five. Это независимый проект. Все операции происходят в браузере.',
@@ -265,8 +370,8 @@ export function Help({ close }: Close) {
         </p>
         <p>
           {t(
-            'SystemMsg GamekitData413 расшифровывается при открытии и зашифровывается при экспорте в DAT. Также доступны открытые DAT, таблицы TXT/TSV и JSON. Исходные файлы в библиотеке не изменяются.',
-            'SystemMsg GamekitData413 is decoded on open and encoded on DAT export. Plain DAT, TXT/TSV and JSON are also supported. Library originals stay unchanged.',
+            'SystemMsg, SysString, NpcString, ClassInfo и InstantZoneData (EN/RU) открываются и сохраняются в GamekitData413. Также доступны открытые DAT, таблицы TXT/TSV и JSON. Исходные файлы в библиотеке не изменяются.',
+            'SystemMsg, SysString, NpcString, ClassInfo and InstantZoneData (EN/RU) open and save in GamekitData413. Plain DAT, TXT/TSV and JSON are also supported. Library originals stay unchanged.',
           )}
         </p>
         <p>

@@ -13,17 +13,30 @@ import {
   Plus,
   ChevronRight,
 } from 'lucide-react'
+import { TextEditor } from './TextEditor.tsx'
 import { Dictionary } from './Dictionary.tsx'
 import { Inspector } from './Inspector.tsx'
-import { Compare } from './Compare.tsx'
+import { Compare, TextCompare } from './Compare.tsx'
 import { Library, type OriginalStatus } from './Library.tsx'
 import { FilePicker } from './FilePicker.tsx'
-import { ExportDialog, Help, RowDialog, NewFile } from './Forms.tsx'
+import { ExportDialog, Help, RowDialog, TextRowDialog, NewFile, ImportProfile } from './Forms.tsx'
 import { HintButton, Locale, Modal, Undo } from './ui.tsx'
 import { initial, type Action } from './history.ts'
-import { DEFAULT, workspaceReducer, session, unsaved, type DonorOrigin } from './Workspace.ts'
-import { readLocal, type DocumentFile } from './files.ts'
-import { originals, originalFile, download, prettySize } from './catalog.ts'
+import { DEFAULT, workspaceReducer, session, snapshot, unsaved, type DonorOrigin } from './Workspace.ts'
+import {
+  compatible,
+  documentProfile,
+  readDocument,
+  ProfileRequiredError,
+  recordCount,
+  sameText,
+  isTextDocument,
+  type EditableDocument,
+} from './documents.ts'
+import { indexRecords, recordChanges } from './recordComparison.ts'
+import { profileForFilename, profileLabel, type ProfileId } from './profiles.ts'
+import { validateTextRows, patchText, type TextRow } from './textTable.ts'
+import { originals, originalFile, download, prettySize, unsupportedOriginalName } from './catalog.ts'
 import {
   changedIds,
   indexRows,
@@ -43,7 +56,7 @@ import gbFlag from './flags/gb.svg'
 
 const flags = { ru: ruFlag, en: gbFlag }
 
-type Dialog = 'new' | 'export' | 'help' | 'add' | 'duplicate' | 'delete' | 'error' | 'discard'
+type Dialog = 'profile' | 'new' | 'export' | 'help' | 'add' | 'duplicate' | 'delete' | 'error' | 'discard'
 function language(): Language {
   try {
     return localStorage.getItem('datelier-lang') === 'en' ? 'en' : 'ru'
@@ -51,20 +64,32 @@ function language(): Language {
     return 'ru'
   }
 }
-const empty = initial([])
+const empty = initial<Row>([])
+const emptyText = initial<TextRow>([])
 export default function App() {
   const [lang, setLang] = useState<Language>(language)
   const t = useMemo<Translate>(() => (ru, en) => (lang === 'ru' ? ru : en), [lang])
   const [workspace, send] = useReducer(workspaceReducer, { active: DEFAULT, sessions: [] })
   const { active, sessions } = workspace
   const sessionNow = sessions.find((i) => i.key === active)
-  const doc = sessionNow?.file
-  const { rows, id, past, future } = sessionNow?.history ?? empty
+  const systemSession = sessionNow?.kind === 'systemmsg' ? sessionNow : undefined
+  const textSession = sessionNow?.kind === 'text' ? sessionNow : undefined
+  const activeDoc = sessionNow?.file
+  const doc = systemSession?.file
+  const textDoc = textSession?.file
+  const rows = systemSession?.history.rows ?? empty.rows
+  const textRows = textSession?.history.rows ?? emptyText.rows
+  const { id, past, future } = sessionNow?.history ?? empty
   const original = originals.find((o) => o.name === active)
   const [status, setStatus] = useState<OriginalStatus>()
   const [compare, setCompare] = useState(false),
     [mobile, setMobile] = useState(false),
     [reveal, setReveal] = useState(0)
+  const [pendingImport, setPendingImport] = useState<{
+    file: File
+    donor: boolean
+    candidates: ProfileId[]
+  }>()
   const [dialog, setDialog] = useState<Dialog>(),
     [error, setError] = useState(''),
     [toast, setToast] = useState(''),
@@ -83,6 +108,15 @@ export default function App() {
   const current = useMemo(() => indexRows(rows), [rows])
   const row = id === null ? undefined : current.get(id)
   const modified = useMemo(() => changedIds(rows, baseline), [rows, baseline])
+  const textBaseline = useMemo(() => indexRecords(textDoc?.rows ?? []), [textDoc])
+  const textCurrent = useMemo(() => indexRecords(textRows), [textRows])
+  const textRow = id === null ? undefined : textCurrent.get(id)
+  const textModified = useMemo(
+    () => recordChanges(textRows, textBaseline, sameText),
+    [textRows, textBaseline],
+  )
+  const changes = textSession ? textModified : modified
+  const recordTotal = textSession ? textRows.length : rows.length
   const dirty = !!sessionNow && unsaved(sessionNow.history)
   const anyDirty = sessions.some((s) => unsaved(s.history))
   const soundOptions = useMemo(
@@ -98,14 +132,16 @@ export default function App() {
   }, [doc, rows])
   const sourceFile = status?.name === original?.name ? status?.file : undefined
   const compareSources = [
-    ...(__HAS_ORIGINALS__ && doc?.layout === 'Interlude'
-      ? originals.map((item) => ({
-          key: 'catalog:' + item.name,
-          label: t('Оригинал', 'Original') + ' · ' + item.name,
-        }))
+    ...(__HAS_ORIGINALS__ && activeDoc && (isTextDocument(activeDoc) || activeDoc.layout === 'Interlude')
+      ? originals
+          .filter((item) => profileForFilename(item.name) === documentProfile(activeDoc))
+          .map((item) => ({
+            key: 'catalog:' + item.name,
+            label: t('Оригинал', 'Original') + ' · ' + item.name,
+          }))
       : []),
     ...sessions.flatMap((item, index) =>
-      item.key !== active && item.file.layout === doc?.layout
+      item.key !== active && activeDoc && compatible(item.file, activeDoc)
         ? [
             {
               key: 'session:' + item.key,
@@ -122,7 +158,13 @@ export default function App() {
         ? t('Снимок открытого документа', 'Open document snapshot')
         : t('Локальный файл', 'Local file')
   const dispatch = (action: Action) => send({ kind: 'edit', key: active, action })
-  const docName = doc?.name ?? original?.name ?? ''
+  const dispatchText = (action: Action<TextRow>) => send({ kind: 'text-edit', key: active, action })
+  const dispatchCommon = (action: Extract<Action, { type: 'select' | 'undo' | 'redo' | 'save' }>) =>
+    send({ kind: 'history', key: active, action })
+  const docName = activeDoc?.name ?? original?.name ?? ''
+  const activeProfile = activeDoc
+    ? documentProfile(activeDoc)
+    : (profileForFilename(original?.name ?? DEFAULT) ?? 'systemmsg')
   useEffect(() => {
     if (!original) return
     let current = true
@@ -148,6 +190,7 @@ export default function App() {
     setDialog(undefined)
     setError('')
     setPending('')
+    setPendingImport(undefined)
   }
   function problem(msg: string) {
     setError(msg)
@@ -158,7 +201,7 @@ export default function App() {
     setMobile(true)
   }
   function select(n: number) {
-    dispatch({ type: 'select', id: n })
+    dispatchCommon({ type: 'select', id: n })
     setMobile(true)
   }
   function exitMode() {
@@ -183,7 +226,7 @@ export default function App() {
     if (key === active) exitMode()
     send({ kind: 'close', key })
   }
-  function load(next: DocumentFile) {
+  function load(next: EditableDocument) {
     exitMode()
     send({ kind: 'add', data: session('file-' + nextId.current++, next) })
   }
@@ -192,6 +235,28 @@ export default function App() {
     dispatch({ type: 'edit', rows: [...rows, r], id: r.id })
     showRow()
     close()
+  }
+  function addText(r: TextRow) {
+    if (textRows.length >= MAX_ROWS) return problem(t('Достигнут лимит записей.', 'Record limit reached.'))
+    dispatchText({ type: 'edit', rows: [...textRows, r], id: r.id })
+    showRow()
+    close()
+  }
+  function updateText(patch: Partial<Omit<TextRow, 'id'>>, separateEdit = false) {
+    if (!textRow) return
+    const next = {
+      ...textRow,
+      ...(patch.text !== undefined && patch.mode === undefined ? patchText(textRow, patch.text) : {}),
+      ...patch,
+    }
+    if (sameText(textRow, next)) return
+    dispatchText({
+      type: 'edit',
+      rows: textRows.map((r) => (r.id === textRow.id ? next : r)),
+      id: textRow.id,
+      group: separateEdit ? '' : textRow.id + ':' + Object.keys(patch)[0],
+      time: Date.now(),
+    })
   }
   function update(patch: Partial<Row>, separateEdit = false) {
     if (!row) return
@@ -206,9 +271,15 @@ export default function App() {
     })
   }
   function remove() {
-    const index = rows.findIndex((r) => r.id === id)
-    const rest = rows.filter((r) => r.id !== id)
-    dispatch({ type: 'edit', rows: rest, id: rest[Math.min(index, rest.length - 1)]?.id ?? null })
+    if (textSession) {
+      const index = textRows.findIndex((r) => r.id === id)
+      const rest = textRows.filter((r) => r.id !== id)
+      dispatchText({ type: 'edit', rows: rest, id: rest[Math.min(index, rest.length - 1)]?.id ?? null })
+    } else {
+      const index = rows.findIndex((r) => r.id === id)
+      const rest = rows.filter((r) => r.id !== id)
+      dispatch({ type: 'edit', rows: rest, id: rest[Math.min(index, rest.length - 1)]?.id ?? null })
+    }
     close()
     setMobile(false)
     setReveal((n) => n + 1)
@@ -225,25 +296,40 @@ export default function App() {
     setToast(t('Перенесено: ', 'Transferred: ') + n)
     return true
   }
+  function transferText(next: TextRow[], id: number, n: number) {
+    if (!textDoc) return false
+    try {
+      validateTextRows(next, t)
+    } catch (e) {
+      problem((e as Error).message)
+      return false
+    }
+    dispatchText({ type: 'edit', rows: next, id })
+    setToast(t('Перенесено: ', 'Transferred: ') + n)
+    return true
+  }
   function pick(asDonor = false) {
     fileMode.current = asDonor
     input.current?.click()
   }
-  function assignDonor(next: DocumentFile, origin: DonorOrigin) {
-    if (!doc) return
-    if (doc.layout !== next.layout)
+  function assignDonor(next: EditableDocument, origin: DonorOrigin) {
+    if (!activeDoc) return
+    if (!compatible(activeDoc, next)) {
+      const describe = (d: EditableDocument) =>
+        isTextDocument(d) ? profileLabel(d.profile, t) : layoutLabel(d.layout)
       throw Error(
         t('Структуры документов различаются: ', 'Different document layouts: ') +
-          layoutLabel(doc.layout) +
+          describe(activeDoc) +
           ' / ' +
-          layoutLabel(next.layout),
+          describe(next),
       )
+    }
     send({ kind: 'compare', key: active, donor: next, origin })
     setCompare(true)
     close()
   }
-  async function readDonor(loadSource: () => Promise<DocumentFile>, origin: DonorOrigin) {
-    if (reading.current || !doc) return
+  async function readDonor(loadSource: () => Promise<EditableDocument>, origin: DonorOrigin, file?: File) {
+    if (reading.current || !activeDoc) return
     const epoch = viewEpoch.current
     reading.current = true
     loading(true)
@@ -252,40 +338,52 @@ export default function App() {
       // Do not open a stale source in a different working session after navigation.
       if (epoch === viewEpoch.current) assignDonor(next, origin)
     } catch (e) {
-      if (epoch === viewEpoch.current) problem((e as Error).message)
+      if (epoch === viewEpoch.current) {
+        if (file && e instanceof ProfileRequiredError) requestProfile(file, true, e)
+        else problem((e as Error).message)
+      }
     } finally {
       reading.current = false
       loading(false)
     }
   }
   function chooseCompareSource(key: string) {
-    if (!doc || reading.current) return
+    if (!activeDoc || reading.current) return
     if (key.startsWith('catalog:')) {
       const item = originals.find((o) => 'catalog:' + o.name === key)
-      if (item) void readDonor(async () => readLocal(await originalFile(item, t), t), 'catalog')
+      if (item) void readDonor(async () => readDocument(await originalFile(item, t), t), 'catalog')
       return
     }
     const item = sessions.find((s) => 'session:' + s.key === key && s.key !== active)
     if (item) {
       try {
         // A source is an immutable comparison snapshot, not another session's live editor.
-        assignDonor({ ...item.file, rows: item.history.rows.map((r) => ({ ...r })) }, 'session')
+        assignDonor(snapshot(item), 'session')
       } catch (e) {
         problem((e as Error).message)
       }
     }
   }
-  async function read(file: File, asDonor: boolean) {
-    if (asDonor && doc) return readDonor(() => readLocal(file, t), 'local')
+  function requestProfile(file: File, donor: boolean, issue: ProfileRequiredError) {
+    setPendingImport({ file, donor, candidates: issue.candidates })
+    setDialog('profile')
+  }
+  async function read(file: File, asDonor: boolean, profile?: ProfileId) {
+    if (unsupportedOriginalName(file.name)) {
+      problem(t('Этот тип DAT пока не поддерживается.', 'This DAT type is not supported yet.'))
+      return
+    }
+    if (asDonor && activeDoc) return readDonor(() => readDocument(file, t, profile), 'local', file)
     if (reading.current) return
     reading.current = true
     loading(true)
     try {
       if (file.size > MAX_BYTES) throw Error(t('Файл больше 32 МБ.', 'File exceeds 32 MB.'))
-      const next = await readLocal(file, t)
+      const next = await readDocument(file, t, profile)
       load(next)
     } catch (e) {
-      problem((e as Error).message)
+      if (e instanceof ProfileRequiredError) requestProfile(file, false, e)
+      else problem((e as Error).message)
     } finally {
       reading.current = false
       loading(false)
@@ -304,11 +402,11 @@ export default function App() {
     canUndo: !!past.length,
     canRedo: !!future.length,
     undo: () => {
-      dispatch({ type: 'undo' })
+      dispatchCommon({ type: 'undo' })
       setReveal((v) => v + 1)
     },
     redo: () => {
-      dispatch({ type: 'redo' })
+      dispatchCommon({ type: 'redo' })
       setReveal((v) => v + 1)
     },
   }
@@ -352,13 +450,13 @@ export default function App() {
       }
       if (e.code === 'KeyS') {
         e.preventDefault()
-        if (doc) setDialog('export')
+        if (activeDoc) setDialog('export')
       }
       if (e.code === 'KeyO') {
         e.preventDefault()
         pick()
       }
-      if (!doc || el.matches('input:not([type=checkbox],[type=range],[type=color]),textarea')) return
+      if (!activeDoc || el.matches('input:not([type=checkbox],[type=range],[type=color]),textarea')) return
       if (e.code === 'KeyZ') {
         e.preventDefault()
         if (e.shiftKey) history.redo()
@@ -415,9 +513,9 @@ export default function App() {
         </div>
         <i className="divider" />
         <FilePicker workspace={workspace} change={change} closeTab={closeTab} />
-        {doc && <Undo {...history} />}
+        {activeDoc && <Undo {...history} />}
         <div className="topActions">
-          {doc && (
+          {activeDoc && (
             <button
               className="plain compareBtn"
               aria-pressed={compare}
@@ -441,7 +539,7 @@ export default function App() {
               <Plus />
             </HintButton>
           </div>
-          {doc ? (
+          {activeDoc ? (
             <button
               className="primary exportBtn"
               aria-label={exportLabel}
@@ -510,7 +608,7 @@ export default function App() {
             ? 'workspace originalView'
             : compare
               ? 'workspace comparing'
-              : mobile && row
+              : mobile && (row || textRow)
                 ? 'workspace detail'
                 : 'workspace'
         }
@@ -527,6 +625,41 @@ export default function App() {
               if (sourceFile) void read(sourceFile, false)
             }}
           />
+        ) : textSession && textDoc ? (
+          compare ? (
+            <TextCompare
+              key={active}
+              rows={textRows}
+              base={textDoc}
+              donor={textSession.donor}
+              sourceChoices={compareSources}
+              chooseSource={chooseCompareSource}
+              busy={busy}
+              sourceLabel={compareSourceLabel}
+              open={() => pick(true)}
+              apply={transferText}
+            />
+          ) : (
+            <TextEditor
+              key={active}
+              profile={textDoc.profile}
+              rows={textRows}
+              id={id}
+              reveal={reveal}
+              modified={textModified.ids}
+              original={textRow ? textBaseline.get(textRow.id) : undefined}
+              choose={select}
+              add={() => setDialog('add')}
+              update={updateText}
+              duplicate={() => setDialog('duplicate')}
+              remove={() => setDialog('delete')}
+              back={() => setMobile(false)}
+              reset={() => {
+                const old = textRow && textBaseline.get(textRow.id)
+                if (old) updateText(old, true)
+              }}
+            />
+          )
         ) : (
           doc &&
           (compare ? (
@@ -534,7 +667,7 @@ export default function App() {
               key={active}
               rows={rows}
               base={doc}
-              donor={sessionNow?.donor}
+              donor={systemSession?.donor}
               sourceChoices={compareSources}
               chooseSource={chooseCompareSource}
               busy={busy}
@@ -603,12 +736,12 @@ export default function App() {
             </>
           ) : (
             <>
-              {countLabel(rows.length, t)}
-              {modified.count > 0 && (
+              {textSession ? recordCount(recordTotal, t) : countLabel(recordTotal, t)}
+              {changes.count > 0 && (
                 <>
                   <i className="divider" />
                   {t('Изменено: ', 'Changed: ')}
-                  {modified.count}
+                  {changes.count}
                 </>
               )}
               {dirty && <i className="unsaved" />}
@@ -634,41 +767,77 @@ export default function App() {
           </HintButton>
         </div>
       )}
+      {dialog === 'profile' && pendingImport && (
+        <ImportProfile
+          name={pendingImport.file.name}
+          candidates={pendingImport.candidates}
+          preferred={activeProfile}
+          close={close}
+          submit={(profile) => {
+            const { file, donor } = pendingImport
+            close()
+            void read(file, donor, profile)
+          }}
+        />
+      )}
       {dialog === 'new' && (
         <NewFile
           close={close}
           empty={load}
-          initialName={original?.name === 'systemmsg-ru.dat' ? original.name : DEFAULT}
+          initialName={
+            original?.name ??
+            (activeDoc
+              ? activeProfile + (/-ru(?:[.\-]|$)/i.test(activeDoc.name) ? '-ru.dat' : '-e.dat')
+              : DEFAULT)
+          }
+          initialProfile={activeProfile}
         />
       )}
       {dialog === 'help' && <Help close={close} />}
-      {dialog === 'export' && doc && (
+      {dialog === 'export' && sessionNow && (
         <ExportDialog
-          doc={doc}
-          rows={rows}
+          source={
+            sessionNow.kind === 'text'
+              ? { kind: 'text', doc: sessionNow.file, rows: sessionNow.history.rows }
+              : { kind: 'systemmsg', doc: sessionNow.file, rows: sessionNow.history.rows }
+          }
           baseline={baseline}
           close={close}
           done={() => {
-            dispatch({ type: 'save' })
+            dispatchCommon({ type: 'save' })
             close()
             setToast(t('Файл отправлен на скачивание', 'Download started'))
           }}
         />
       )}
-      {(dialog === 'add' || dialog === 'duplicate') && (
-        <RowDialog
-          existing={rows}
-          documentName={docName}
-          from={dialog === 'duplicate' ? row : undefined}
-          close={close}
-          submit={add}
-        />
-      )}
+      {(dialog === 'add' || dialog === 'duplicate') &&
+        (textSession ? (
+          <TextRowDialog
+            existing={textRows}
+            documentName={docName}
+            from={dialog === 'duplicate' ? textRow : undefined}
+            close={close}
+            submit={addText}
+          />
+        ) : (
+          <RowDialog
+            existing={rows}
+            documentName={docName}
+            from={dialog === 'duplicate' ? row : undefined}
+            close={close}
+            submit={add}
+          />
+        ))}
       {(dialog === 'delete' || dialog === 'discard') && (
         <Modal
           title={
             dialog === 'delete'
-              ? t('Удалить сообщение', 'Delete message') + ' #' + id + '?'
+              ? (textSession
+                  ? t('Удалить запись', 'Delete record')
+                  : t('Удалить сообщение', 'Delete message')) +
+                ' #' +
+                id +
+                '?'
               : t('Закрыть документ?', 'Close document?')
           }
           onClose={close}

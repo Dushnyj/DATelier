@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, MonitorOff, Play } from 'lucide-react'
 import { allSets, color, type Difference, type Layout, type Row, type SetName } from './model.ts'
 import {
@@ -7,7 +7,9 @@ import {
   comparisonPositionPlacement,
   presentDifferences,
   type ComparisonValue,
+  type ComparisonField,
 } from './comparePresentation.ts'
+import type { RecordDifference, Identified } from './recordComparison.ts'
 import { Modal, useT } from './ui.tsx'
 import { screenPreviewAnimation, screenPreviewTimeout } from './screenSettings.ts'
 import './compare-details.css'
@@ -104,33 +106,45 @@ function MiniScreen({ row, side, play }: { row?: Row; side: 'base' | 'other'; pl
   )
 }
 
-export function CompareDetails({
+type DetailField<G extends string> = Omit<ComparisonField, 'group'> & { group: G }
+
+type SharedProps<G extends string> = {
+  item: RecordDifference<Identified, G>
+  baseName: string
+  donorName: string
+  groups: G[]
+  labels: Record<G, string>
+  fields: DetailField<G>[]
+  initialGroup?: G
+  close: () => void
+  preview?: (fields: DetailField<G>[], play: number, setPlay: (n: number) => void) => ReactNode
+}
+
+/** Shared source/target labels, field groups and full value table across DAT schemas. */
+export function SharedCompareDetails<G extends string>({
   item,
   baseName,
   donorName,
-  layout = 'Interlude',
+  groups: groupOrder,
+  labels,
+  fields,
   initialGroup,
   close,
-}: Props) {
+  preview,
+}: SharedProps<G>) {
   const t = useT()
-  const labels = comparisonLabels(t)
-  const fields = presentDifferences(item, t, layout)
-  const groups = allSets.filter((group) => fields.some((field) => field.group === group))
-  const [scope, setScope] = useState<SetName | 'all'>(
+  const groups = groupOrder.filter((group) => fields.some((field) => field.group === group))
+  const [scope, setScope] = useState<G | 'all'>(
     initialGroup && groups.includes(initialGroup) ? initialGroup : 'all',
   )
   const [play, setPlay] = useState(0)
   const body = useRef<HTMLDivElement>(null)
-  const chooseGroup = (group: SetName | 'all') => {
+  const chooseGroup = (group: G | 'all') => {
     setScope(group)
     setPlay(0)
     if (body.current) body.current.scrollTop = 0
   }
   const visible = fields.filter((field) => scope === 'all' || scope === field.group)
-  const showPreview = visible.some((field) => field.group === 'screen' || field.group === 'paint')
-  const canPlay = [item.base, item.other].some(
-    (row) => row && row.position > 0 && (row.subMessage || row.message),
-  )
   return (
     <Modal
       title={t('Различия', 'Differences') + ' · #' + item.id}
@@ -195,34 +209,7 @@ export function CompareDetails({
         </div>
       </div>
       <div className="diffDetailsBody" ref={body}>
-        {showPreview && (
-          <section
-            aria-label={t('Предпросмотр различий', 'Difference preview')}
-            className="diffDetailPreviewSection"
-          >
-            <header>
-              <h3>{t('Предпросмотр различий', 'Difference preview')}</h3>
-              <small>
-                {t(
-                  'Условный показ всей записи, включая оформление',
-                  'Illustrative preview of the entire record, including appearance',
-                )}
-              </small>
-              <button
-                type="button"
-                className="outline diffReplay"
-                disabled={!canPlay}
-                onClick={() => setPlay(Date.now())}
-              >
-                <Play /> {t('Повторить показ', 'Replay previews')}
-              </button>
-            </header>
-            <div className="diffDetailPreviewGrid">
-              <MiniScreen row={item.base} side="base" play={play} />
-              <MiniScreen row={item.other} side="other" play={play} />
-            </div>
-          </section>
-        )}
+        {preview?.(visible, play, setPlay)}
         <table className="diffDetailsTable">
           <colgroup>
             <col className="labelCol" />
@@ -262,5 +249,51 @@ export function CompareDetails({
         {!visible.length && <p className="diffPresenceNote">{t('Различий нет', 'No differences')}</p>}
       </div>
     </Modal>
+  )
+}
+
+export function CompareDetails({ layout = 'Interlude', ...props }: Props) {
+  const t = useT()
+  const { item } = props
+  const canPlay = [item.base, item.other].some(
+    (row) => row && row.position > 0 && (row.subMessage || row.message),
+  )
+  return (
+    <SharedCompareDetails
+      {...props}
+      fields={presentDifferences(item, t, layout)}
+      groups={allSets}
+      labels={comparisonLabels(t)}
+      preview={(visible, play, setPlay) =>
+        visible.some((field) => field.group === 'screen' || field.group === 'paint') && (
+          <section
+            aria-label={t('Предпросмотр различий', 'Difference preview')}
+            className="diffDetailPreviewSection"
+          >
+            <header>
+              <h3>{t('Предпросмотр различий', 'Difference preview')}</h3>
+              <small>
+                {t(
+                  'Условный показ всей записи, включая оформление',
+                  'Illustrative preview of the entire record, including appearance',
+                )}
+              </small>
+              <button
+                type="button"
+                className="outline diffReplay"
+                disabled={!canPlay}
+                onClick={() => setPlay(Date.now())}
+              >
+                <Play /> {t('Повторить показ', 'Replay previews')}
+              </button>
+            </header>
+            <div className="diffDetailPreviewGrid">
+              <MiniScreen row={item.base} side="base" play={play} />
+              <MiniScreen row={item.other} side="other" play={play} />
+            </div>
+          </section>
+        )
+      }
+    />
   )
 }

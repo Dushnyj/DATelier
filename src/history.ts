@@ -1,26 +1,26 @@
 import type { Row } from './model.ts'
 
-interface Snapshot {
-  rows: Row[]
+interface Snapshot<R> {
+  rows: R[]
   id: number | null
 }
-export type History = Snapshot & {
-  past: Snapshot[]
-  future: Snapshot[]
-  saved: Row[]
+export type History<R = Row> = Snapshot<R> & {
+  past: Snapshot<R>[]
+  future: Snapshot<R>[]
+  saved: R[]
   group: string
   time: number
 }
-export type Action =
-  | { type: 'load'; rows: Row[]; id?: number }
+export type Action<R = Row> =
+  | { type: 'load'; rows: R[]; id?: number }
   | { type: 'select'; id: number | null }
-  | { type: 'edit'; rows: Row[]; id: number | null; group?: string; time?: number }
+  | { type: 'edit'; rows: R[]; id: number | null; group?: string; time?: number }
   | { type: 'save' | 'undo' | 'redo' }
 
-export function initial(rows: Row[], id?: number): History {
+export function initial<R extends { id: number }>(rows: R[], id?: number): History<R> {
   return { rows, id: id ?? rows[0]?.id ?? null, saved: rows, past: [], future: [], group: '', time: 0 }
 }
-export function historyReducer(state: History, action: Action): History {
+export function historyReducer<R extends { id: number }>(state: History<R>, action: Action<R>): History<R> {
   const current = { rows: state.rows, id: state.id }
   const next = { ...state, group: '', time: 0 }
   switch (action.type) {

@@ -15,7 +15,12 @@ import {
   type Translate,
 } from './model.ts'
 import { readPlain, writePlain } from './plain.ts'
-import { decodeGamekit413, encodeGamekit413, isGamekit413 } from './gamekit413.ts'
+import {
+  decodeGamekit413WithProfile,
+  encodeGamekit413,
+  isGamekit413,
+  type GamekitCrcProfile,
+} from './gamekit413.ts'
 
 const header =
   'id\tUNK_0\tmessage\tgroup\trgba[0]\trgba[1]\trgba[2]\trgba[3]\titem_sound\tsys_msg_ref\tUNK_1[0]\tUNK_1[1]\tUNK_1[2]\tUNK_1[3]\tUNK_1[4]\tsub_msg\ttype'
@@ -32,6 +37,7 @@ export type DocumentFile = {
   rows: Row[]
   format: Format
   container?: 'GamekitData413'
+  crcProfile?: GamekitCrcProfile
   table?: TableFormat
   original?: Uint8Array
 }
@@ -166,6 +172,9 @@ function readProject(text: string, t: Translate) {
     !['Interlude', 'TheSourceOfFlame'].includes(content.layout) ||
     (content.container !== undefined &&
       (content.container !== 'GamekitData413' || content.layout !== 'Interlude')) ||
+    (content.crcProfile !== undefined &&
+      (content.container !== 'GamekitData413' ||
+        !['GamekitData413', 'Lineage2Ver413'].includes(content.crcProfile))) ||
     !Array.isArray(content.rows)
   )
     throw error()
@@ -174,23 +183,28 @@ function readProject(text: string, t: Translate) {
     content.rows.some((r: Row) => !r || Object.keys(r).some((k) => !fields.includes(k as keyof Row)))
   )
     throw error()
-  const { rows, layout, container }: Pick<DocumentFile, 'rows' | 'layout' | 'container'> = content
+  const {
+    rows,
+    layout,
+    container,
+    crcProfile,
+  }: Pick<DocumentFile, 'rows' | 'layout' | 'container' | 'crcProfile'> = content
   validate(rows, layout, t)
-  return { rows, layout, container }
+  return { rows, layout, container, crcProfile }
 }
 
 export async function parseFile(name: string, data: Uint8Array, t: Translate): Promise<DocumentFile> {
   if (data.length > MAX_BYTES || !data.length)
     throw Error(t('Нужен непустой файл до 32 МБ.', 'Choose a non-empty file up to 32 MB.'))
   if (isGamekit413(data)) {
-    const payload = await decodeGamekit413(data)
+    const { payload, crcProfile } = await decodeGamekit413WithProfile(data)
     let records
     try {
       records = readPlain(payload, t, 'Interlude')
     } catch (e) {
       throw Error('GamekitData413: ' + (e as Error).message)
     }
-    return { name, format: 'dat', container: 'GamekitData413', ...records, original: data }
+    return { name, format: 'dat', container: 'GamekitData413', crcProfile, ...records, original: data }
   }
   const prefix = new TextDecoder('utf-16le').decode(data.slice(0, 28))
   if (prefix === 'Lineage2Ver413')
@@ -243,13 +257,17 @@ export async function makeFile(doc: DocumentFile, rows: Row[], format: Format, t
   if (format === 'txt') bytes = writeTable(doc, rows, t)
   else if (format === 'json')
     bytes = utf8.encode(
-      JSON.stringify({ datelier: 1, layout: doc.layout, container: doc.container, rows }, null, 2) + '\n',
+      JSON.stringify(
+        { datelier: 1, layout: doc.layout, container: doc.container, crcProfile: doc.crcProfile, rows },
+        null,
+        2,
+      ) + '\n',
     )
   else if (doc.original && rows === doc.rows && doc.format === 'dat') bytes = doc.original
   else {
     bytes = writePlain(rows, doc.layout)
     if (bytes.length > MAX_BYTES) throw tooLarge()
-    if (doc.container === 'GamekitData413') bytes = await encodeGamekit413(bytes)
+    if (doc.container === 'GamekitData413') bytes = await encodeGamekit413(bytes, doc.crcProfile)
   }
   if (bytes.length > MAX_BYTES) throw tooLarge()
   return bytes

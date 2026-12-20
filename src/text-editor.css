@@ -1,0 +1,160 @@
+.textDictionary .textRecord {
+  grid-template-columns: 90px minmax(0, 1fr);
+}
+.textDictionary .textRecord > span {
+  display: block;
+  align-content: center;
+  line-height: calc(var(--row-h) - 1px);
+}
+.textDictionary .textRecord .mono {
+  text-align: center;
+}
+.textDictionary .textRecord .long {
+  font-size: 11px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.textDictionary .textRecord .textCell {
+  text-align: left;
+  color: var(--fg);
+}
+.textDictionary .textRecord .textCell.quiet {
+  color: var(--muted);
+  font-style: italic;
+}
+.textDictionary .textRecord.head small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: normal;
+  margin-left: 3px;
+}
+.textVisibleRows {
+  position: absolute;
+  inset: 0 0 auto;
+}
+.textInspector .textForm {
+  gap: 12px;
+  padding-top: 16px;
+}
+.textSchema {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+.textSchema code {
+  color: var(--accent);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.textInspector .textInput {
+  min-height: 140px;
+  max-height: 54dvh;
+  line-height: 1.55;
+  padding: 10px 12px;
+}
+.textInspector .textInput[aria-invalid='true'] {
+  border-color: #ff898d;
+}
+.textMetrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  justify-content: space-between;
+  margin-top: -6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.textMetrics b {
+  color: var(--soft);
+  font-weight: 500;
+}
+.textEdited {
+  color: var(--warn);
+  font-size: 11px;
+  border-radius: 4px;
+  background: #ffd47911;
+  padding: 3px 6px;
+  margin-left: 3px;
+  white-space: nowrap;
+}
+.textEncodingSection {
+  padding: 15px var(--inner) 20px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+.textEncodingSection h3 {
+  font-size: 14px;
+  color: var(--soft);
+}
+.textEncodingOptions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.textEncodingOptions button {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 11px;
+  border: 1px solid var(--input);
+  background: var(--raised);
+  border-radius: 6px;
+  min-height: 53px;
+}
+.textEncodingOptions button:not(:disabled):hover {
+  border-color: var(--accent);
+}
+.textEncodingOptions button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: #35294e;
+}
+.textEncodingOptions b {
+  font-weight: 560;
+  font-size: 13px;
+}
+.textEncodingOptions small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.textEncodingSection .muted {
+  line-height: 1.5;
+}
+.textTerminator {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  cursor: pointer;
+  width: fit-content;
+}
+.textTerminator input {
+  margin: 0;
+  flex-shrink: 0;
+}
+.textTerminator code {
+  color: var(--accent);
+  padding-inline: 5px;
+  background: var(--raised);
+  border-radius: 4px;
+}
+.textTerminatorHint {
+  margin-top: -8px;
+}
+@media (max-width: 600px) {
+  .textDictionary .textRecord {
+    grid-template-columns: 79px minmax(0, 1fr);
+  }
+  .textEdited {
+    display: none;
+  }
+  .textInspector .textInput {
+    min-height: 115px;
+  }
+}

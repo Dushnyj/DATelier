@@ -671,12 +671,20 @@ test('catalog only exposes supported originals without read-only or hash panels'
   await expect(page.locator('button.catalogGrid > span:first-child')).toHaveText([
     'systemmsg-e.dat',
     'systemmsg-ru.dat',
+    'sysstring-e.dat',
+    'sysstring-ru.dat',
+    'npcstring-e.dat',
+    'npcstring-ru.dat',
+    'classinfo-e.dat',
+    'classinfo-ru.dat',
+    'instantzonedata-e.dat',
+    'instantzonedata-ru.dat',
   ])
   await expect(page.locator('.sourcePane h2')).toHaveText('systemmsg-e.dat')
   await expect(page.locator('.row')).toHaveCount(0)
   await expect(page.locator('body')).not.toContainText(/демо|demo/i)
   await toggle.click()
-  await expect(page.locator('#dat-list [role=option]')).toHaveCount(2)
+  await expect(page.locator('#dat-list [role=option]')).toHaveCount(10)
   await page.locator('.fileSearch input').fill('systemmsg')
   await expect(page.locator('#dat-list [role=option]')).toHaveCount(2)
   await page.keyboard.press('ArrowDown')

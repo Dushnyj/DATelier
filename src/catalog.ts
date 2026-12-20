@@ -1,12 +1,16 @@
 import items from './catalog.json'
+import { originalNames, profileForFilename, profileLabel } from './profiles.ts'
 import type { Translate } from './model.ts'
 
 export type Original = (typeof items)[number]
 // The asset index includes future formats, but the workspace exposes only implemented editors.
-const supportedOriginalNames = new Set(['systemmsg-e.dat', 'systemmsg-ru.dat'])
+const supportedOriginalNames = new Set(originalNames)
+const knownOriginalNames = new Set(items.map((item) => item.name.toLowerCase()))
+export const unsupportedOriginalName = (name: string) =>
+  knownOriginalNames.has(name.toLowerCase()) && !supportedOriginalNames.has(name.toLowerCase())
 export const originals = items
   .filter((item) => supportedOriginalNames.has(item.name.toLowerCase()))
-  .sort((a, b) => a.name.localeCompare(b.name, 'en'))
+  .sort((a, b) => originalNames.indexOf(a.name.toLowerCase()) - originalNames.indexOf(b.name.toLowerCase()))
 export function language(name: string) {
   return name.endsWith('-ru.dat') ? 'RU' : name.endsWith('-e.dat') ? 'EN' : '—'
 }
@@ -18,8 +22,8 @@ export function prettySize(n: number) {
       : (n / 1048576).toFixed(2) + ' MB'
 }
 export function category(name: string, t: Translate) {
-  if (/^systemmsg-/i.test(name)) return t('Системные сообщения', 'System messages')
-  if (/^sysstring-/i.test(name)) return t('Строки интерфейса', 'Interface strings')
+  const profile = profileForFilename(name)
+  if (profile) return profileLabel(profile, t)
   if (/sound|music/i.test(name)) return t('Звуки', 'Sounds')
   if (/skill|henna|symbol|transform/i.test(name)) return t('Умения', 'Skills')
   if (/item|productname|recipe|icon|variation|optiondata|mantle|hair/i.test(name))

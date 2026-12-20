@@ -2,7 +2,7 @@
   "name": "datelier",
   "version": "1.0.0",
   "private": true,
-  "description": "DATelier — браузерный редактор системных сообщений, в первую очередь адаптированный под сервер Scryde High Five.",
+  "description": "DATelier — браузерный редактор DAT-файлов, адаптированный под Scryde High Five.",
   "type": "module",
   "engines": {
     "node": ">=24"
