@@ -20,13 +20,13 @@ import {
   same,
   type Layout,
   type Row,
-  type Translate,
 } from './model.ts'
 import { Dropdown, Numeric, HintButton, useT } from './ui.tsx'
 import { Preview } from './Preview.tsx'
 import { Sound } from './Sound.tsx'
 import { Advanced } from './Advanced.tsx'
 import { speedOptions } from './parameterOptions.ts'
+import { positionLabel, screenPositionGrid } from './screenSettings.ts'
 
 interface Props {
   row: Row
@@ -124,46 +124,19 @@ function ColorInput({ row, update }: Pick<Props, 'row' | 'update'>) {
   )
 }
 
-const positionGrid = [1, 2, 3, 4, 5, 6, 0, 7, 8]
-function positionLabels(t: Translate) {
-  const ru = [
-    'Выключено',
-    'Верх слева',
-    'Верх по центру',
-    'Верх справа',
-    'Середина слева',
-    'Центр',
-    'Середина справа',
-    'Низ по центру',
-    'Низ справа',
-  ]
-  const en = [
-    'Off',
-    'Top left',
-    'Top center',
-    'Top right',
-    'Middle left',
-    'Center',
-    'Middle right',
-    'Bottom center',
-    'Bottom right',
-  ]
-  return ru.map((label, i) => t(label, en[i]))
-}
 function PositionPicker({ row, update }: Pick<Props, 'row' | 'update'>) {
   const t = useT()
-  const labels = positionLabels(t)
   const title = t('Положение на экране', 'Screen position')
   return (
     <div className="field positionField">
       <span>{title}</span>
       <div className="positionGrid" role="group" aria-label={title}>
-        {positionGrid.map((position) => (
+        {screenPositionGrid.map((position) => (
           <button
             key={position}
             type="button"
-            aria-label={labels[position]}
-            title={labels[position]}
+            aria-label={positionLabel(position, t)}
+            title={positionLabel(position, t)}
             aria-pressed={row.position === position}
             onClick={() => update({ position }, true)}
           >

@@ -2,18 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Expand, Play, Square, Braces } from 'lucide-react'
 import { color, tokens, type Row } from './model.ts'
 import { HintButton, Modal, useT } from './ui.tsx'
-
-const positions = [
-  '',
-  'start start',
-  'start center',
-  'start end',
-  'center start',
-  'center center',
-  'center end',
-  'end center',
-  'end end',
-]
+import { positionPlacement, screenPreviewAnimation, screenPreviewTimeout } from './screenSettings.ts'
 type Replacements = Record<string, string>
 function substitute(text: string, values: Replacements) {
   return text.replaceAll('\\n', '\n').replace(/\$[a-zA-Z]+\d+/g, (token) => values[token] || token)
@@ -42,7 +31,7 @@ function Scene({ row, values, play }: { row: Row; values: Replacements; play: nu
   }, [text, row.position, row.head, play])
   return (
     <div className="game">
-      <div className="scene" style={{ placeItems: positions[row.position] }}>
+      <div className="scene" style={{ placeItems: positionPlacement(row.position) }}>
         {!!row.position && text && play !== -1 && (
           <div
             key={play}
@@ -51,7 +40,7 @@ function Scene({ row, values, play }: { row: Row; values: Replacements; play: nu
             style={{
               color: color(row),
               opacity: row.opacity / 255,
-              animationDuration: row.speed === 0 ? '0s' : row.speed === 1 ? '0.42s' : '1.1s',
+              animationDuration: screenPreviewAnimation(row.speed),
             }}
           >
             {row.head === 1 && (
@@ -79,7 +68,7 @@ export function Preview({ row }: { row: Row }) {
   const keys = Array.from(new Set(tokens(row.message + ' ' + row.subMessage)))
   useEffect(() => {
     if (play <= 0) return
-    const id = setTimeout(() => setPlay(-1), Math.min(2147483647, Math.max(1, row.duration) * 1000))
+    const id = setTimeout(() => setPlay(-1), screenPreviewTimeout(row.duration))
     return () => clearTimeout(id)
   }, [play, row.duration])
   useEffect(() => {

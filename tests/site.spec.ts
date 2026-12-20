@@ -2,6 +2,9 @@ import { test, expect, type Page } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
+import { blank, rgb, type Row } from '../src/model.ts'
+import { writePlain } from '../src/plain.ts'
+import { encodeGamekit413 } from '../src/gamekit413.ts'
 
 const browserIssues = new WeakMap<Page, string[]>()
 test.beforeEach(async ({ page }) => {
@@ -75,6 +78,31 @@ function table(name = 'messages.txt', count = 8) {
 async function editTable(page: Page) {
   await chooseFile(page, table())
   await page.locator('#row-1004').click()
+}
+
+const comparisonRow = (page: Page, id: number) => page.locator(`.compare-row[data-id="${id}"]`)
+
+function comparisonProject(name: string, rows: Row[]) {
+  return {
+    name,
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ datelier: 1, layout: 'Interlude', rows })),
+  }
+}
+
+async function comparisonDat(name: string, rows: Row[]) {
+  return {
+    name,
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from(await encodeGamekit413(writePlain(rows, 'Interlude'))),
+  }
+}
+
+async function openComparisonDonor(page: Page, file: { name: string; mimeType: string; buffer: Buffer }) {
+  await btn(page, 'Сравнить').click()
+  const chooser = page.waitForEvent('filechooser')
+  await btn(page, 'Открыть второй файл').click()
+  await (await chooser).setFiles(file)
 }
 
 test('ID and message use the record color without a separate swatch', async ({ page }) => {
@@ -380,6 +408,262 @@ test('compares by ID and transfers only selected fields with reversible history'
   await expect(page.getByLabel('Цвет', { exact: true })).toHaveValue('#FFD479')
   await btn(page, 'Отменить (Ctrl+Z)').click()
   await expect(page.getByLabel('Сообщение в чате')).toHaveValue('Ваш уровень повышен!')
+})
+
+test('comparison shows exact screen and color differences, preserves missing records and transfers only selected groups', async ({
+  page,
+}) => {
+  const base: Row = {
+    ...blank(1004),
+    ...rgb('#FFD479'),
+    message: 'Исходный чат',
+    subMessage: 'Слева на экране',
+    subMessageMode: 'u',
+    position: 5,
+    duration: 3,
+    speed: 1,
+    head: 1,
+  }
+  const other: Row = {
+    ...base,
+    ...rgb('#123456'),
+    message: 'Новый чат',
+    subMessage: 'Справа на экране',
+    position: 3,
+    duration: 7,
+    speed: 11,
+    head: 0,
+    opacity: 128,
+    itemSound: 'Bell',
+    group: 4,
+  }
+  const baseOnly = { ...blank(1005), message: 'Только рабочая запись' }
+  const otherOnly = {
+    ...blank(1006),
+    message: 'Только новая запись',
+    subMessage: 'Весь источник',
+    subMessageMode: 'u' as const,
+  }
+  const unchanged = { ...blank(1007), message: 'Одинаковая запись' }
+  const originalRows = [base, baseOnly, unchanged]
+  const filename = 'systemmsg-ru.dat'
+  await chooseFile(page, await comparisonDat(filename, originalRows))
+  await openComparisonDonor(page, await comparisonDat(filename, [other, otherOnly, unchanged]))
+
+  const row = comparisonRow(page, 1004)
+  const left = row.locator('[data-side="base"]')
+  const right = row.locator('[data-side="other"]')
+  await expect(left).toContainText('Исходный чат')
+  await expect(right).toContainText('Новый чат')
+  await expect(left).toContainText(/Медленно/)
+  await expect(right).toContainText(/Плавно/)
+  await expect(comparisonRow(page, 1005)).toContainText('Только в рабочем')
+  await expect(comparisonRow(page, 1005).locator('[data-side="other"]')).toContainText('Нет записи')
+  await expect(comparisonRow(page, 1006)).toContainText('Только в источнике')
+  await expect(comparisonRow(page, 1006).locator('[data-side="base"]')).toContainText('Нет записи')
+  await expect(comparisonRow(page, 1007)).toHaveCount(0)
+  await expect(page.getByLabel('ID 1005', { exact: true })).toBeDisabled()
+
+  await row.getByRole('button', { name: 'Экран · #1004', exact: true }).click()
+  const details = page.getByRole('dialog', { name: 'Различия · #1004' })
+  const field = (name: string, side: 'base' | 'other') =>
+    details.locator(`[data-field="${name}"] [data-side="${side}"]`)
+  await expect(details).toContainText('Рабочий файл')
+  await expect(details).toContainText('Источник')
+  await expect(details.getByRole('button', { name: 'Экран', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(field('subMessage', 'base')).toContainText('Слева на экране')
+  await expect(field('subMessage', 'other')).toContainText('Справа на экране')
+  await expect(field('position', 'base')).toContainText('Центр')
+  await expect(field('position', 'other')).toContainText('Верх справа')
+  await expect(field('speed', 'base')).toContainText('Медленно')
+  await expect(field('speed', 'other')).toContainText('Плавно')
+  await expect(field('duration', 'base')).toContainText('3')
+  await expect(field('duration', 'other')).toContainText('7')
+  await expect(details.getByText('speed', { exact: true })).toHaveCount(0)
+  await expect(details.locator('[data-preview-side="base"]')).toBeVisible()
+  await expect(details.locator('[data-preview-side="other"]')).toBeVisible()
+  await details.getByRole('button', { name: 'Повторить показ', exact: true }).click()
+  await expect(details.locator('[data-preview-side="base"] .diffMiniMessage')).toHaveCSS(
+    'animation-duration',
+    '0.42s',
+  )
+  await expect(details.locator('[data-preview-side="other"] .diffMiniMessage')).toHaveCSS(
+    'animation-duration',
+    '1.1s',
+  )
+  await page.keyboard.press('Escape')
+
+  await row.getByRole('button', { name: 'Цвет · #1004', exact: true }).click()
+  await expect(details.getByRole('button', { name: 'Цвет', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(field('color', 'base')).toContainText('#FFD479')
+  await expect(field('color', 'other')).toContainText('#123456')
+  await expect(field('opacity', 'base')).toContainText('100%')
+  await expect(field('opacity', 'other')).toContainText('50%')
+  await expect(details.getByText(/^(colorR|colorG|colorB)$/)).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  for (const group of ['Чат', 'Цвет', 'Звук', 'Параметры']) await btn(page, group).click()
+  await expect(row.getByRole('button', { name: 'Экран · #1004', exact: true })).toBeVisible()
+  await expect(row.getByRole('button', { name: 'Цвет · #1004', exact: true })).toHaveCount(0)
+  await page.getByLabel('ID 1004', { exact: true }).check()
+  await page.getByLabel('ID 1006', { exact: true }).check()
+  await btn(page, 'Перенести (2)').click()
+  await btn(page, 'Применить').click()
+  await expect(comparisonRow(page, 1004)).toHaveCount(0)
+  await expect(comparisonRow(page, 1006)).toHaveCount(0)
+  await expect(comparisonRow(page, 1005)).toBeVisible()
+  await btn(page, 'Редактор').click()
+  const updatedRows = JSON.parse((await exported(page, 'json')).buffer.toString()).rows as Row[]
+  expect(updatedRows.find((r) => r.id === 1004)).toEqual({
+    ...base,
+    subMessage: other.subMessage,
+    position: other.position,
+    duration: other.duration,
+    speed: other.speed,
+    head: other.head,
+  })
+  expect(updatedRows.find((r) => r.id === 1005)).toEqual(baseOnly)
+  expect(updatedRows.find((r) => r.id === 1006)).toEqual(otherOnly)
+  expect(updatedRows.find((r) => r.id === 1007)).toEqual(unchanged)
+  await btn(page, 'Отменить (Ctrl+Z)').click()
+  expect(JSON.parse((await exported(page, 'json')).buffer.toString()).rows).toEqual(originalRows)
+})
+
+test('comparison has one dense virtual scroll and selects all matches including unmounted records', async ({
+  page,
+}) => {
+  const count = 4200
+  const rows = Array.from({ length: count }, (_, i) => ({
+    ...blank(1000 + i),
+    message: `Строка ${1000 + i}`,
+  }))
+  const source = rows.map((row) => ({ ...row, message: `Исправлено ${row.id}` }))
+  await chooseFile(page, comparisonProject('working.json', rows))
+  const editorRow = page.locator('#row-1000')
+  await expect(editorRow).toBeVisible()
+  const editorHeight = (await editorRow.boundingBox())!.height
+  expect(editorHeight).toBeLessThanOrEqual(26)
+  expect(editorHeight).toBeGreaterThanOrEqual(20)
+  await openComparisonDonor(page, comparisonProject('source.json', source))
+  const scroll = page.locator('.compare-list-scroll')
+  const first = comparisonRow(page, 1000)
+  const lastId = rows.at(-1)!.id
+  const last = comparisonRow(page, lastId)
+  await expect(first).toBeVisible()
+  const compareHeight = (await first.boundingBox())!.height
+  expect(compareHeight).toBeLessThanOrEqual(26)
+  expect(compareHeight).toBeGreaterThanOrEqual(20)
+  expect(await page.locator('.compare-row').count()).toBeLessThan(120)
+  await expect(last).toHaveCount(0)
+  await expect(btn(page, 'Следующая страница')).toHaveCount(0)
+  await expect(page.getByLabel('Страница', { exact: true })).toHaveCount(0)
+
+  const selectAll = page.getByLabel('Выбрать все найденные', { exact: true })
+  await selectAll.check()
+  await expect(btn(page, `Перенести (${count})`)).toBeEnabled()
+  await scroll.evaluate((element) => {
+    element.scrollTop = element.scrollHeight
+  })
+  await expect(last).toBeVisible()
+  await expect(page.getByLabel(`ID ${lastId}`, { exact: true })).toBeChecked()
+  await expect(first).toHaveCount(0)
+  expect(await page.locator('.compare-row').count()).toBeLessThan(120)
+  await page.getByLabel(`ID ${lastId}`, { exact: true }).uncheck()
+  await expect(btn(page, `Перенести (${count - 1})`)).toBeEnabled()
+  await expect(selectAll).toHaveJSProperty('indeterminate', true)
+  await scroll.evaluate((element) => {
+    element.scrollTop = 0
+  })
+  await expect(first).toBeVisible()
+  await expect(page.getByLabel('ID 1000', { exact: true })).toBeChecked()
+})
+
+test('catalog SystemMsg EN and RU can be compared directly without opening a second editing session', async ({
+  page,
+}) => {
+  test.skip(
+    !existsSync('public/originals/systemmsg-e.dat') || !existsSync('public/originals/systemmsg-ru.dat'),
+    'Only the index is included in this build.',
+  )
+  await btn(page, 'Редактировать оригинал').click()
+  await expect(page.locator('#row-0')).toBeVisible()
+  await btn(page, 'Сравнить').click()
+  const source = page.getByRole('combobox', { name: 'Источник сравнения', exact: true })
+  await source.selectOption('catalog:systemmsg-e.dat')
+  await expect(page.getByText('Выбранные поля совпадают', { exact: true })).toBeVisible()
+  await source.selectOption('catalog:systemmsg-ru.dat')
+  const row = comparisonRow(page, 0)
+  await expect(row.locator('[data-side="base"]')).toContainText('You have been disconnected')
+  await expect(row.locator('[data-side="other"]')).toContainText('Соединение с сервером')
+  await row.getByRole('button', { name: 'Чат · #0', exact: true }).click()
+  const details = page.getByRole('dialog', { name: 'Различия · #0' })
+  await expect(details).toContainText('systemmsg-e.dat')
+  await expect(details).toContainText('systemmsg-ru.dat')
+  await expect(details.locator('[data-field="message"] [data-side="base"]')).toContainText(
+    'You have been disconnected',
+  )
+  await expect(details.locator('[data-field="message"] [data-side="other"]')).toContainText(
+    'Соединение с сервером',
+  )
+  await page.keyboard.press('Escape')
+  await btn(page, 'Редактор').click()
+  await expect(page.getByLabel('Сообщение в чате')).toHaveValue(/You have been disconnected/)
+  await expect(page.locator('#file-toggle')).toHaveText('systemmsg-e.dat')
+})
+
+test('comparison takes a snapshot of current edits in an opened document without changing its session', async ({
+  page,
+}) => {
+  const workingName = 'working.json'
+  const sourceName = 'source.json'
+  await chooseFile(page, comparisonProject(workingName, [{ ...blank(1004), message: 'Рабочая запись' }]))
+  await chooseFile(page, comparisonProject(sourceName, [{ ...blank(1004), message: 'Начальный источник' }]))
+  const chat = page.getByLabel('Сообщение в чате')
+  await expect(chat).toHaveValue('Начальный источник')
+  await chat.fill('Правка до сравнения')
+
+  async function switchSession(name: string) {
+    await page.locator('#file-toggle').click()
+    await expect(page.locator('.fileOption.local')).toHaveCount(2)
+    await page.locator('.fileOption.local').filter({ hasText: name }).getByRole('option').click()
+    await expect(page.locator('#file-toggle')).toHaveText(name)
+  }
+
+  await switchSession(workingName)
+  await btn(page, 'Сравнить').click()
+  await page
+    .getByRole('combobox', { name: 'Источник сравнения' })
+    .selectOption({ label: `Открыт · ${sourceName} (#2)` })
+  const row = comparisonRow(page, 1004)
+  await expect(row.locator('[data-side="base"]')).toContainText('Рабочая запись')
+  await expect(row.locator('[data-side="other"]')).toContainText('Правка до сравнения')
+
+  await switchSession(sourceName)
+  await expect(chat).toHaveValue('Правка до сравнения')
+  await chat.fill('Правка после создания снимка')
+  await switchSession(workingName)
+  await btn(page, 'Сравнить').click()
+  await expect(row.locator('[data-side="other"]')).toContainText('Правка до сравнения')
+  await expect(row.locator('[data-side="other"]')).not.toContainText('Правка после создания снимка')
+  await page.getByLabel('ID 1004', { exact: true }).check()
+  await btn(page, 'Перенести (1)').click()
+  await btn(page, 'Применить').click()
+  await btn(page, 'Редактор').click()
+  await expect(chat).toHaveValue('Правка до сравнения')
+  await switchSession(sourceName)
+  await expect(chat).toHaveValue('Правка после создания снимка')
+
+  await switchSession(workingName)
+  await btn(page, 'Отменить (Ctrl+Z)').click()
+  await expect(chat).toHaveValue('Рабочая запись')
+  await switchSession(sourceName)
+  await expect(chat).toHaveValue('Правка после создания снимка')
 })
 test('catalog only exposes supported originals without read-only or hash panels', async ({ page }) => {
   const toggle = page.locator('#file-toggle')

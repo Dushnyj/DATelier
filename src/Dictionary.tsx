@@ -42,7 +42,7 @@ export function Dictionary({ rows, id, modified, choose, add, reveal }: Props) {
           (flag === 'chatOnly' && !r.position)),
     )
   }, [q, flag, type, coloredOnly, sorted, modified])
-  const [viewport, measure] = useState({ height: 720, top: 0, row: 32 })
+  const [viewport, measure] = useState({ height: 720, top: 0, row: 24 })
   const lastReveal = useRef(-1)
   function clear() {
     setFlag('all')

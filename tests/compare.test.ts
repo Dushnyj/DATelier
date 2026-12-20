@@ -1,7 +1,18 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { allSets, blank, changedIds, diff, merge, indexRows, missingTokens } from '../src/model.ts'
+import {
+  allSets,
+  blank,
+  changedIds,
+  diff,
+  merge,
+  indexRows,
+  missingTokens,
+  fields,
+  sets,
+} from '../src/model.ts'
 import { initial, historyReducer } from '../src/history.ts'
+import { session, workspaceReducer } from '../src/Workspace.ts'
 const a = { ...blank(1), message: 'Привет, $c1! $s2 $s2', duration: 3, opacity: 60 }
 const b = { ...blank(2), group: 701 },
   c = { ...a, message: 'Hello, $c1! $s2', duration: 57, colorB: 51 },
@@ -37,4 +48,65 @@ test('history coalesces typing but preserves export boundary, undo and redo', ()
   assert.equal(undo.rows, saved.rows)
   assert.equal(historyReducer(undo, { type: 'redo' }).rows, again.rows)
   assert.equal(historyReducer(undo, { type: 'edit', rows: [d], id: 3 }).future.length, 0)
+})
+
+test('comparison groups cover every SystemMsg field exactly once and keep unrelated values intact', () => {
+  const grouped = allSets.flatMap((name) => [...sets[name]])
+  assert.equal(new Set(grouped).size, grouped.length)
+  assert.deepEqual(new Set(grouped), new Set(fields.filter((name) => name !== 'id')))
+  const base = { ...blank(42), message: 'Русский текст', messageMode: 'u' as const }
+  const donor = {
+    ...base,
+    message: 'English text',
+    messageMode: 'a' as const,
+    speed: 11,
+    position: 7,
+    opacity: 128,
+  }
+  const differences = diff([base], [donor], allSets)
+  assert.deepEqual(differences[0].changes, ['chat', 'screen', 'paint'])
+  const formatted = merge([base], diff([base], [donor], ['screen', 'paint']))
+  assert.deepEqual(formatted, [{ ...base, speed: 11, position: 7, opacity: 128 }])
+  assert.equal(donor.message, 'English text')
+  assert.equal(base.message, 'Русский текст')
+})
+
+test('comparison source is attached only to its working session and records provenance', () => {
+  const left = session('file-1', {
+    name: 'systemmsg-ru.dat',
+    layout: 'Interlude',
+    format: 'dat',
+    rows: [a],
+  })
+  const right = session('file-2', {
+    name: 'systemmsg-ru.dat',
+    layout: 'Interlude',
+    format: 'dat',
+    rows: [b],
+  })
+  const state = { active: left.key, sessions: [left, right] }
+  const snapshot = { ...right.file, rows: right.history.rows.map((r) => ({ ...r })) }
+  const updated = workspaceReducer(state, {
+    kind: 'compare',
+    key: left.key,
+    donor: snapshot,
+    origin: 'session',
+  })
+  assert.equal(updated.active, left.key)
+  assert.equal(updated.sessions[0].donorOrigin, 'session')
+  assert.deepEqual(updated.sessions[0].donor?.rows, [b])
+  assert.equal(updated.sessions[0].history, left.history)
+  assert.equal(updated.sessions[1], right)
+})
+
+test('comparison ignores compatibility-only fields and transfers only serialized fields for the active layout', () => {
+  const base = blank(1)
+  const extendedModes = { ...base, screenParamMode: 'u' as const, gfxSubMessageMode: 'u' as const }
+  assert.deepEqual(diff([base], [extendedModes], allSets, 'Interlude'), [])
+  assert.deepEqual(diff([base], [extendedModes], allSets, 'TheSourceOfFlame')[0].changes, ['screen'])
+  const numericallyStored = { ...base, itemSoundMode: 'u' as const, sysMsgRefMode: 'u' as const }
+  assert.deepEqual(diff([base], [numericallyStored], allSets, 'TheSourceOfFlame'), [])
+  const donor = { ...extendedModes, speed: 11 }
+  const changes = diff([base], [donor], allSets, 'Interlude')
+  assert.deepEqual(merge([base], changes, 'Interlude'), [{ ...base, speed: 11 }])
 })

@@ -193,26 +193,50 @@ export const sets = {
 } as const satisfies Record<string, readonly (keyof Row)[]>
 export type SetName = keyof typeof sets
 export const allSets = Object.keys(sets) as SetName[]
+const flameOnlyFields = new Set<keyof Row>([
+  'unk2',
+  'screenParam',
+  'screenParamMode',
+  'gfxSubMessage',
+  'gfxSubMessageMode',
+  'gfxScreenParam',
+  'gfxScreenParamMode',
+])
+const stringSoundModes = new Set<keyof Row>(['itemSoundMode', 'sysMsgRefMode'])
+
+/** Compatibility defaults in the shared Row are not encoded in every DAT layout. */
+export function isSerializedField(key: keyof Row, layout: Layout): boolean {
+  return isFlame(layout) ? !stringSoundModes.has(key) : !flameOnlyFields.has(key)
+}
+
+function comparedFields(group: SetName, layout?: Layout): readonly (keyof Row)[] {
+  const keys: readonly (keyof Row)[] = sets[group]
+  return layout ? keys.filter((key) => isSerializedField(key, layout)) : keys
+}
 export const same = (a: Row, b?: Row, keys: readonly (keyof Row)[] = fields) =>
   a === b || (!!b && keys.every((k) => a[k] === b[k]))
 export const indexRows = (rows: Row[]) => new Map(rows.map((r) => [r.id, r]))
 
 export type Difference = { id: number; base?: Row; other?: Row; changes: SetName[] }
-export function diff(base: Row[], other: Row[], groups: SetName[]): Difference[] {
+export function diff(base: Row[], other: Row[], groups: SetName[], layout?: Layout): Difference[] {
   const a = indexRows(base),
     b = indexRows(other)
   const ids = new Set([...a.keys(), ...b.keys()])
   const result: Difference[] = []
+  const groupKeys = groups.map((group) => ({ group, fields: comparedFields(group, layout) }))
   for (const id of ids) {
     const before = a.get(id),
       after = b.get(id)
-    const changes = before && after ? groups.filter((g) => !same(before, after, sets[g])) : groups
+    const changes =
+      before && after
+        ? groupKeys.filter(({ fields }) => !same(before, after, fields)).map(({ group }) => group)
+        : groups
     if (changes.length) result.push({ id, base: before, other: after, changes })
   }
   return result.sort((l, r) => l.id - r.id)
 }
 // Merges only explicitly selected properties. Donor-only records are copied as complete records.
-export function merge(base: Row[], changes: Difference[]) {
+export function merge(base: Row[], changes: Difference[], layout?: Layout) {
   const map = indexRows(base)
   for (const { id, other, changes: keys } of changes) {
     if (!other) continue
@@ -221,7 +245,7 @@ export function merge(base: Row[], changes: Difference[]) {
       map.set(id, { ...other })
       continue
     }
-    const picked = keys.flatMap((k) => sets[k] as readonly (keyof Row)[])
+    const picked = keys.flatMap((k) => comparedFields(k, layout))
     map.set(id, { ...old, ...Object.fromEntries(picked.map((k) => [k, other[k]])) })
   }
   return [...map.values()]

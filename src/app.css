@@ -20,7 +20,8 @@
   --control: 32px;
   --inner: 14px;
   --action: 44px;
-  --row-h: 32px;
+  --row-h: 24px;
+  --catalog-row-h: 32px;
   --sm: 5px;
   font-size: 13px;
   -webkit-font-smoothing: antialiased;
@@ -649,8 +650,7 @@ kbd {
   padding-inline: 12px;
 }
 .records,
-.fileScroller,
-.deltaList {
+.fileScroller {
   flex: auto;
   min-height: 0;
   overflow-y: auto;
@@ -719,7 +719,6 @@ kbd {
   width: 14px;
 }
 .record span,
-.compareCell span,
 .catalogGrid > span {
   min-width: 0;
   overflow: hidden;
@@ -736,6 +735,8 @@ kbd {
   font-size: 10px;
   overflow-wrap: anywhere;
   white-space: normal;
+  padding-inline: 4px;
+  line-height: 1.05;
 }
 .record .kind {
   color: #b4b6c8;
@@ -773,8 +774,7 @@ kbd {
   transform: translateY(-50%);
 }
 .row:hover:not(:disabled),
-button.catalogGrid:hover,
-.delta:hover {
+button.catalogGrid:hover {
   background: #20222f;
 }
 .row[aria-selected='true'],
@@ -790,6 +790,7 @@ button.catalogGrid:hover,
 }
 .catalogGrid {
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 64px 78px;
+  height: var(--catalog-row-h);
 }
 .catalogGrid > span:last-child {
   text-align: right;

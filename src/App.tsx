@@ -21,7 +21,7 @@ import { FilePicker } from './FilePicker.tsx'
 import { ExportDialog, Help, RowDialog, NewFile } from './Forms.tsx'
 import { HintButton, Locale, Modal, Undo } from './ui.tsx'
 import { initial, type Action } from './history.ts'
-import { DEFAULT, workspaceReducer, session, unsaved } from './Workspace.ts'
+import { DEFAULT, workspaceReducer, session, unsaved, type DonorOrigin } from './Workspace.ts'
 import { readLocal, type DocumentFile } from './files.ts'
 import { originals, originalFile, download, prettySize } from './catalog.ts'
 import {
@@ -76,7 +76,8 @@ export default function App() {
   const input = useRef<HTMLInputElement>(null),
     fileMode = useRef(false),
     reading = useRef(false),
-    nextId = useRef(1)
+    nextId = useRef(1),
+    viewEpoch = useRef(0)
   const [clips, setClips] = useState(new Map<string, File>())
   const baseline = useMemo(() => indexRows(doc?.rows ?? []), [doc])
   const current = useMemo(() => indexRows(rows), [rows])
@@ -96,6 +97,30 @@ export default function App() {
     }
   }, [doc, rows])
   const sourceFile = status?.name === original?.name ? status?.file : undefined
+  const compareSources = [
+    ...(__HAS_ORIGINALS__ && doc?.layout === 'Interlude'
+      ? originals.map((item) => ({
+          key: 'catalog:' + item.name,
+          label: t('Оригинал', 'Original') + ' · ' + item.name,
+        }))
+      : []),
+    ...sessions.flatMap((item, index) =>
+      item.key !== active && item.file.layout === doc?.layout
+        ? [
+            {
+              key: 'session:' + item.key,
+              label: t('Открыт', 'Open') + ' · ' + item.file.name + ' (#' + (index + 1) + ')',
+            },
+          ]
+        : [],
+    ),
+  ]
+  const compareSourceLabel =
+    sessionNow?.donorOrigin === 'catalog'
+      ? t('Оригинал из каталога', 'Catalog original')
+      : sessionNow?.donorOrigin === 'session'
+        ? t('Снимок открытого документа', 'Open document snapshot')
+        : t('Локальный файл', 'Local file')
   const dispatch = (action: Action) => send({ kind: 'edit', key: active, action })
   const docName = doc?.name ?? original?.name ?? ''
   useEffect(() => {
@@ -137,6 +162,7 @@ export default function App() {
     setMobile(true)
   }
   function exitMode() {
+    viewEpoch.current++
     setCompare(false)
     setMobile(false)
     setToast('')
@@ -188,38 +214,76 @@ export default function App() {
     setReveal((n) => n + 1)
   }
   function transfer(next: Row[], id: number, n: number) {
-    if (!doc) return
+    if (!doc) return false
     try {
       validate(next, doc.layout, t)
     } catch (e) {
-      return problem((e as Error).message)
+      problem((e as Error).message)
+      return false
     }
     dispatch({ type: 'edit', rows: next, id })
     setToast(t('Перенесено: ', 'Transferred: ') + n)
+    return true
   }
   function pick(asDonor = false) {
     fileMode.current = asDonor
     input.current?.click()
   }
+  function assignDonor(next: DocumentFile, origin: DonorOrigin) {
+    if (!doc) return
+    if (doc.layout !== next.layout)
+      throw Error(
+        t('Структуры документов различаются: ', 'Different document layouts: ') +
+          layoutLabel(doc.layout) +
+          ' / ' +
+          layoutLabel(next.layout),
+      )
+    send({ kind: 'compare', key: active, donor: next, origin })
+    setCompare(true)
+    close()
+  }
+  async function readDonor(loadSource: () => Promise<DocumentFile>, origin: DonorOrigin) {
+    if (reading.current || !doc) return
+    const epoch = viewEpoch.current
+    reading.current = true
+    loading(true)
+    try {
+      const next = await loadSource()
+      // Do not open a stale source in a different working session after navigation.
+      if (epoch === viewEpoch.current) assignDonor(next, origin)
+    } catch (e) {
+      if (epoch === viewEpoch.current) problem((e as Error).message)
+    } finally {
+      reading.current = false
+      loading(false)
+    }
+  }
+  function chooseCompareSource(key: string) {
+    if (!doc || reading.current) return
+    if (key.startsWith('catalog:')) {
+      const item = originals.find((o) => 'catalog:' + o.name === key)
+      if (item) void readDonor(async () => readLocal(await originalFile(item, t), t), 'catalog')
+      return
+    }
+    const item = sessions.find((s) => 'session:' + s.key === key && s.key !== active)
+    if (item) {
+      try {
+        // A source is an immutable comparison snapshot, not another session's live editor.
+        assignDonor({ ...item.file, rows: item.history.rows.map((r) => ({ ...r })) }, 'session')
+      } catch (e) {
+        problem((e as Error).message)
+      }
+    }
+  }
   async function read(file: File, asDonor: boolean) {
+    if (asDonor && doc) return readDonor(() => readLocal(file, t), 'local')
     if (reading.current) return
     reading.current = true
     loading(true)
     try {
       if (file.size > MAX_BYTES) throw Error(t('Файл больше 32 МБ.', 'File exceeds 32 MB.'))
       const next = await readLocal(file, t)
-      if (asDonor && doc) {
-        if (doc.layout !== next.layout)
-          throw Error(
-            t('Структуры документов различаются: ', 'Different document layouts: ') +
-              layoutLabel(doc.layout) +
-              ' / ' +
-              layoutLabel(next.layout),
-          )
-        send({ kind: 'compare', key: active, donor: next })
-        setCompare(true)
-        close()
-      } else load(next)
+      load(next)
     } catch (e) {
       problem((e as Error).message)
     } finally {
@@ -358,6 +422,7 @@ export default function App() {
               className="plain compareBtn"
               aria-pressed={compare}
               onClick={() => {
+                viewEpoch.current++
                 setCompare(!compare)
                 setMobile(false)
               }}
@@ -470,6 +535,10 @@ export default function App() {
               rows={rows}
               base={doc}
               donor={sessionNow?.donor}
+              sourceChoices={compareSources}
+              chooseSource={chooseCompareSource}
+              busy={busy}
+              sourceLabel={compareSourceLabel}
               open={() => pick(true)}
               apply={transfer}
             />
