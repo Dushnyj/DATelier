@@ -1,0 +1,637 @@
+dialog {
+  margin: auto;
+  padding: 0;
+  max-height: 92dvh;
+  background: var(--paper);
+  color: #f2f1fc;
+  border: 1px solid #494b5b;
+  border-radius: 14px;
+  box-shadow: 0 24px 80px #0008;
+  width: min(520px, 94vw);
+  max-width: 94vw;
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  background: #05060ac9;
+  backdrop-filter: blur(4px);
+}
+dialog article {
+  max-height: 91dvh;
+  display: flex;
+  flex-direction: column;
+}
+.dialogHead {
+  justify-content: space-between;
+  padding: 1rem 1.2rem;
+  border-bottom: 1px solid var(--line);
+  gap: 1em;
+}
+.dialogHead h2 {
+  font-size: 1.26rem;
+}
+.dialogBody {
+  padding: 1.25rem 1.35rem;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.05rem;
+}
+.dialogBody > * {
+  flex-shrink: 0;
+}
+.dialogBody > p {
+  overflow-wrap: anywhere;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.actions {
+  justify-content: flex-end;
+  gap: 0.8rem;
+  margin-top: 0.4rem;
+}
+.actions span {
+  margin-right: auto;
+}
+.suffix span {
+  color: var(--muted);
+}
+.help {
+  gap: 0.7rem;
+}
+.help p {
+  font-size: 0.95rem;
+  color: var(--soft);
+}
+.shortcut {
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding-top: 0.6rem;
+  font-size: 0.95rem;
+}
+.previewDialog {
+  width: min(1150px, 94vw);
+}
+.previewDialog .actions {
+  padding: 0.75rem 1.2rem 1.1rem;
+}
+.previewDialog .actions button,
+.actions .primary,
+.actions .outline {
+  flex-shrink: 1;
+}
+.drag,
+.toast {
+  position: fixed;
+  display: flex;
+  gap: 0.9rem;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+}
+.drag {
+  inset: 1rem;
+  background: #1a142de8;
+  color: #eadbff;
+  font-size: 1.4rem;
+  pointer-events: none;
+  border: 2px dashed #bc99fd;
+  border-radius: 16px;
+}
+.toast {
+  bottom: 4.1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.48rem 0.6rem 0.48rem 1.35rem;
+  background: #2c273b;
+  border-radius: 10px;
+  border: 1px solid #8e73c4;
+  box-shadow: 0 5px 35px #0b0b12;
+  width: max-content;
+  max-width: 90vw;
+}
+.toast {
+  pointer-events: none;
+}
+.toast .icon {
+  pointer-events: auto;
+}
+.library {
+  width: min(700px, 94vw);
+}
+
+.comparisonHeader small {
+  display: block;
+  color: var(--muted);
+  margin-top: 0.25rem;
+  font-weight: 400;
+}
+.changes small {
+  font-size: 0.85rem;
+  color: var(--soft);
+}
+.compareEmpty {
+  margin: auto 0;
+  gap: 1.25rem;
+}
+.compareEmpty p {
+  max-width: 460px;
+}
+.compareEmpty .inline {
+  gap: 0.6rem;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  font-size: 0.94rem;
+  color: var(--accent);
+}
+.compareControls {
+  display: flex;
+  padding: 0.86rem var(--inner);
+  gap: 1rem;
+  align-items: center;
+}
+.groupBtns {
+  display: flex;
+  gap: 0.48rem;
+  flex-wrap: wrap;
+}
+.groupBtns button {
+  font-size: 0.9rem;
+  height: 2.42rem;
+  padding: 0 0.82rem;
+}
+.groupBtns svg {
+  width: 1rem;
+}
+.compareGrid {
+  display: grid;
+  grid-template-columns: 1.4rem 5.3rem minmax(0, 1fr) 1.5rem minmax(0, 1fr) minmax(7rem, 15%);
+  gap: 0.85rem;
+  align-items: center;
+  padding: 0.7rem var(--inner);
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+.comparisonHeader {
+  background: var(--base);
+  font-size: 0.94rem;
+  color: var(--soft);
+}
+.comparisonHeader strong {
+  overflow-wrap: anywhere;
+}
+.delta {
+  min-height: 48px;
+}
+.delta[data-selected='true'] {
+  background: #302547;
+}
+.delta button {
+  justify-content: flex-start;
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.delta .mono {
+  color: var(--accent);
+}
+.delta .compareCell:nth-child(4) {
+  grid-column: 5;
+}
+.compareCell span {
+  font-size: 0.94rem;
+}
+.compareCell .swatch {
+  width: 1rem;
+  height: 1rem;
+}
+.summary {
+  font-size: 0.83rem;
+  color: #c5a5ff;
+}
+.compareFooter {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  border-top: 1px solid var(--line);
+  padding-right: var(--inner);
+}
+.compareFooter .pager {
+  flex: 1;
+  border: 0;
+}
+.changes {
+  overflow: auto;
+}
+.changes > div {
+  display: grid;
+  grid-template-columns: 1fr 1.7fr 1.7fr;
+  gap: 1rem;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  padding: 1rem var(--inner);
+  font-size: 0.94rem;
+  overflow-wrap: anywhere;
+}
+.changes > div > span:last-child {
+  color: #d2b7ff;
+}
+.changes > div:first-child {
+  position: sticky;
+  top: 0;
+  background: var(--base);
+}
+
+@media (min-width: 1450px) {
+  :root {
+    font-size: 14px;
+  }
+  .record,
+  .catalogGrid,
+  .selectFile > strong {
+    font-size: 14px;
+  }
+  .record.head,
+  .catalogGrid.catalogHead,
+  .record .kind,
+  button.catalogGrid > span:not(:first-child),
+  .status {
+    font-size: 13px;
+  }
+  .record .mono:not(.long),
+  .tabs button,
+  .bubble {
+    font-size: 14px;
+  }
+}
+@media (max-width: 1160px) {
+  .top {
+    padding-inline: 11px;
+    gap: 10px;
+  }
+  .topActions {
+    gap: 6px;
+  }
+  .topActions > .divider,
+  .query kbd {
+    display: none;
+  }
+  .record {
+    grid-template-columns: 64px minmax(0, 1fr) 72px 52px 48px;
+  }
+  .compareControls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .compareControls .query {
+    flex: none;
+  }
+}
+@media (min-width: 821px) and (max-width: 1020px) {
+  .topActions .openBtn span,
+  .topActions .compareBtn span,
+  .top > .divider,
+  .dictionary .add span,
+  .filterBtn span {
+    display: none;
+  }
+  .topActions .compareBtn {
+    width: 32px;
+  }
+  .catalogGrid {
+    grid-template-columns: minmax(0, 1fr) 44px 72px;
+  }
+  .catalogGrid > span:nth-child(2) {
+    display: none;
+  }
+  .segments button {
+    min-width: 27px;
+    padding-inline: 5px;
+  }
+  .record {
+    grid-template-columns: 64px minmax(0, 1fr) 50px 48px;
+  }
+  .record .kind {
+    display: none;
+  }
+}
+@media (min-width: 821px) and (max-height: 780px) {
+  .inspector .panelHead,
+  .sourcePane .panelHead,
+  .toolbar {
+    height: 45px;
+  }
+  .form {
+    padding-block: 9px;
+    gap: 8px;
+  }
+  .scene {
+    min-height: 120px;
+  }
+  .preview header {
+    height: 34px;
+  }
+}
+@media (max-width: 820px) {
+  :root {
+    --inner: 12px;
+    --control: 35px;
+    --row-h: 39px;
+  }
+  .top {
+    padding: 0 10px 6px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: 48px 34px;
+    gap: 0 9px;
+    height: 88px;
+  }
+  .brand {
+    gap: 2px;
+    font-size: 19px;
+  }
+  .brand img {
+    width: 36px;
+    height: 30px;
+  }
+  .top > .divider,
+  .topActions .divider {
+    display: none;
+  }
+  .filePicker {
+    grid-area: 1/2;
+  }
+  .fileMenu {
+    position: fixed;
+    top: 44px;
+    left: 8px;
+    width: calc(100% - 16px);
+    z-index: 5;
+  }
+  .fileMenu [role='listbox'] {
+    max-height: calc(100dvh - 125px);
+  }
+  .fileOption > button[role='option'] {
+    height: 38px;
+  }
+  .selectFile {
+    gap: 6px;
+    padding: 0 7px;
+  }
+  .selectFile > strong {
+    font-size: 13px;
+  }
+  .top > .undo {
+    grid-area: 2/1;
+    width: fit-content;
+  }
+  .topActions {
+    grid-area: 2/1/3/-1;
+    gap: 8px;
+  }
+  .topActions .lang .small {
+    display: none;
+  }
+  .topActions .exportBtn {
+    height: 32px;
+    padding-inline: 10px;
+  }
+  .workspace {
+    display: flex;
+  }
+  .workspace .panel {
+    width: 100%;
+    flex: 1;
+  }
+  .workspace:not(.detail) .inspector,
+  .workspace.detail .dictionary,
+  .workspace.originalView .fileList {
+    display: none;
+  }
+  .inspector,
+  .sourcePane {
+    border: 0;
+  }
+  .inspector .back {
+    display: inline-flex;
+  }
+  .status {
+    padding-inline: 10px;
+    font-size: 11px;
+  }
+  .status > span {
+    gap: 6px;
+  }
+  .compareGrid {
+    grid-template-columns: 1.25rem 3.2rem minmax(0, 1fr) 1em minmax(0, 1fr);
+    gap: 0.6rem;
+  }
+  .comparisonHeader span:last-child {
+    display: none;
+  }
+  .summary {
+    grid-column: 3/6;
+  }
+  .compareCell span {
+    white-space: normal;
+    max-height: 3.8em;
+    word-break: break-word;
+  }
+  .comparisonHeader strong,
+  .compareCell span,
+  .delta button {
+    font-size: 0.86rem;
+  }
+  .groupBtns button {
+    padding-inline: 0.6rem;
+    font-size: 0.83rem;
+  }
+  .compareFooter {
+    flex-wrap: wrap;
+    justify-content: end;
+    gap: 8px;
+    padding: 6px 12px;
+  }
+  .compareFooter .pager {
+    padding: 0;
+    gap: 6px;
+    min-height: 27px;
+  }
+  .sourceScroll {
+    padding: 14px;
+  }
+}
+@media (max-width: 600px), (min-width: 821px) and (max-width: 980px) {
+  .filters {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) auto;
+  }
+  .coloredOnly {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    height: 26px;
+  }
+  .filters > .icon {
+    grid-column: 3;
+    grid-row: 1;
+  }
+}
+@media (max-width: 600px) {
+  .topActions .openBtn span,
+  .topActions .compareBtn span,
+  .dictionary .add span,
+  .filterBtn span,
+  .record .kind {
+    display: none;
+  }
+  .topActions {
+    gap: 5px;
+  }
+  .topActions .compareBtn {
+    width: 31px;
+  }
+  .topActions .lang .plain {
+    padding: 2px;
+  }
+  .combo .openBtn {
+    padding-inline: 9px;
+  }
+  .fileMenu .fileOption small {
+    max-width: 85px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .toolbar {
+    gap: 7px;
+  }
+  .toolbar .outline {
+    padding-inline: 9px;
+  }
+  .record {
+    grid-template-columns: 58px minmax(0, 1fr) 42px 38px;
+  }
+  .record .long {
+    font-size: 9px;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .record.head {
+    font-size: 11px;
+  }
+  .colourPair {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: 8px;
+  }
+  .screenSettings {
+    gap: 8px;
+  }
+  .screenTiming {
+    gap: 8px;
+  }
+  .positionGrid button {
+    height: 29px;
+  }
+  .slider {
+    gap: 6px;
+  }
+  .percent {
+    width: 3.6rem;
+  }
+  .triple,
+  .double {
+    gap: 8px;
+  }
+  .triple select {
+    padding-inline: 7px 21px;
+  }
+  .triple svg {
+    right: 6px;
+  }
+  .tabs {
+    gap: 10px;
+  }
+  .tabs button {
+    padding-inline: 3px;
+  }
+  .preview header small {
+    display: none;
+  }
+  .filters {
+    gap: 6px;
+  }
+  .filters .plain {
+    padding-inline: 0;
+  }
+  .comparison .panelHead > svg,
+  .groupBtns button > svg {
+    display: none;
+  }
+  .comparison .panelHead h2 {
+    font-size: 14px;
+  }
+  .groupBtns {
+    gap: 5px;
+  }
+  .groupBtns button {
+    height: 28px;
+    padding-inline: 6px;
+  }
+  .changes > div {
+    gap: 0.5rem;
+    font-size: 0.87rem;
+  }
+  .dialogBody {
+    padding: 1rem;
+  }
+  .actions {
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .actions .primary,
+  .actions .outline {
+    font-size: 0.95rem;
+  }
+  .previewDialog .actions {
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 370px) {
+  .topActions .exportBtn span,
+  .status .privacy,
+  .selectFile svg:first-child {
+    display: none;
+  }
+  .topActions .exportBtn {
+    padding-inline: 9px;
+  }
+  .topActions {
+    gap: 4px;
+  }
+  .colourPair {
+    grid-template-columns: 1fr;
+  }
+  .sourceLine {
+    gap: 4px;
+  }
+  .soundLine {
+    flex-wrap: wrap;
+  }
+  .soundLine .field {
+    min-width: 100%;
+  }
+  .tabs {
+    gap: 4px;
+  }
+  .preview header {
+    gap: 2px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::after,
+  *::before {
+    transition: none !important;
+    animation: none !important;
+  }
+}
