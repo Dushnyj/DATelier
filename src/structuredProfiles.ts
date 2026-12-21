@@ -23,6 +23,10 @@ export type StructuredField = {
   groupLabel: Label
   /** Length of a fixed byte array, including RGB. */
   length?: number
+  /** Override presentation of an editable text field. */
+  multiline?: boolean
+  /** Suggest a free ordinal when creating/cloning a row, not when reading or writing it. */
+  incrementOnCreate?: boolean
   /** Template for a freshly created row. Never serialized as metadata. */
   defaultValue?: StructuredValue
 }
@@ -32,7 +36,7 @@ function field(
   label: Label,
   kind: StructuredFieldKind,
   group: StructuredGroup = 'basic',
-  options: Pick<StructuredField, 'length' | 'defaultValue'> = {},
+  options: Pick<StructuredField, 'length' | 'defaultValue' | 'multiline' | 'incrementOnCreate'> = {},
 ): StructuredField {
   return {
     key,
@@ -140,6 +144,104 @@ export const structuredProfiles = {
       field('int2', ['Int2 (UINT)', 'Int2 (UINT)'], 'uint', 'advanced'),
       field('enable', ['Включено (raw)', 'Enabled (raw)'], 'uint', 'basic', { defaultValue: 1 }),
       field('tip', ['Текст подсказки', 'Tip text'], 'ascf', 'description'),
+    ],
+  },
+  castlename: {
+    id: 'castlename',
+    label: ['Замки и владения', 'Castles and holdings'],
+    crcProfile: 'Lineage2Ver413',
+    keyFields: ['id'],
+    summaryField: 'castle_name',
+    secondaryField: 'location',
+    fields: [
+      field('nbr', ['Порядковый номер (nbr)', 'Record number (nbr)'], 'uint', 'advanced', {
+        defaultValue: 0,
+        incrementOnCreate: true,
+      }),
+      field('tag', ['Tag (UINT)', 'Tag (UINT)'], 'uint', 'advanced', { defaultValue: 1 }),
+      id,
+      field('castle_name', ['Название владения', 'Holding name'], 'ascf'),
+      field('location', ['Расположение', 'Location'], 'ascf'),
+      field('desc', ['Описание', 'Description'], 'ascf', 'description', { multiline: true }),
+      field('extra1', ['Ресурс значка (extra1)', 'Icon resource (extra1)'], 'ascf', 'advanced'),
+      field('extra2', ['Доп. ресурс значка (extra2)', 'Extra icon resource (extra2)'], 'ascf', 'advanced'),
+      field('extra3', ['Ресурс интерфейса (extra3)', 'UI resource (extra3)'], 'ascf', 'advanced'),
+      field('extra4', ['Доп. название (extra4)', 'Additional name (extra4)'], 'ascf', 'advanced'),
+    ],
+  },
+  servername: {
+    id: 'servername',
+    label: ['Названия серверов', 'Server names'],
+    crcProfile: 'GamekitData413',
+    keyFields: ['server_id'],
+    summaryField: 'server_name',
+    fields: [
+      field('server_id', ['ID сервера', 'Server ID'], 'uint'),
+      field('tag', ['Tag (UINT)', 'Tag (UINT)'], 'uint', 'advanced', { defaultValue: 1 }),
+      field('server_name', ['Название сервера', 'Server name'], 'ascf'),
+      field(
+        'server_desc',
+        ['Доп. текст сервера (server_desc)', 'Additional server text (server_desc)'],
+        'ascf',
+        'description',
+        {
+          multiline: true,
+        },
+      ),
+    ],
+  },
+  staticobject: {
+    id: 'staticobject',
+    label: ['Названия объектов мира', 'World object names'],
+    crcProfile: 'Lineage2Ver413',
+    keyFields: ['id'],
+    summaryField: 'name',
+    fields: [id, field('name', ['Название объекта', 'Object name'], 'unicode')],
+  },
+  productname: {
+    id: 'productname',
+    label: ['Товары магазина', 'Shop products'],
+    crcProfile: 'Lineage2Ver413',
+    keyFields: ['id'],
+    summaryField: 'name',
+    secondaryField: 'icon',
+    fields: [
+      id,
+      field('name', ['Название товара', 'Product name'], 'unicode'),
+      field('str', ['Описание товара', 'Product description'], 'ascf', 'description', { multiline: true }),
+      field('icon', ['Ресурс иконки', 'Icon resource'], 'unicode'),
+    ],
+  },
+  hennagrp: {
+    id: 'hennagrp',
+    label: ['Татуировки и краски', 'Hennas and dyes'],
+    crcProfile: 'GamekitData413',
+    keyFields: ['id'],
+    summaryField: 'name',
+    secondaryField: 'symbol_add_name',
+    fields: [
+      id,
+      field('dye_id', ['ID краски', 'Dye ID'], 'uint'),
+      field('name', ['Название татуировки', 'Henna name'], 'ascf'),
+      field('icon', ['Ресурс иконки', 'Icon resource'], 'ascf'),
+      field('symbol_add_name', ['Характеристики (текст)', 'Stat modifiers (text)'], 'ascf', 'description'),
+      field('symbol_add_desc', ['Описание эффекта', 'Effect description'], 'ascf', 'description', {
+        multiline: false,
+      }),
+    ],
+  },
+  symbolname: {
+    id: 'symbolname',
+    label: ['Символы интерфейса', 'UI symbols'],
+    crcProfile: 'Lineage2Ver413',
+    keyFields: ['id'],
+    summaryField: 'filename',
+    secondaryField: 'alias',
+    fields: [
+      id,
+      field('filename', ['Имя символа (filename)', 'Symbol name (filename)'], 'ascf'),
+      field('alias', ['Ресурс символа (alias)', 'Symbol resource (alias)'], 'ascf'),
+      field('UNK_0', ['UNK_0 (UINT)', 'UNK_0 (UINT)'], 'uint', 'advanced', { defaultValue: 1 }),
     ],
   },
 } as const satisfies Record<string, StructuredDescriptor>

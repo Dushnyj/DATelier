@@ -162,10 +162,10 @@ function StructuredDictionary({ profile, rows, id, reveal, modified, choose, add
     const center = pendingReveal.current
     pendingReveal.current = false
     if (center || y < el.scrollTop || y + rowHeight > el.scrollTop + el.clientHeight) {
-      el.scrollTop = Math.max(
-        0,
-        y - (center ? Math.floor(el.clientHeight / 2) : y < el.scrollTop ? 0 : el.clientHeight - rowHeight),
-      )
+      const target =
+        y - (center ? Math.floor(el.clientHeight / 2) : y < el.scrollTop ? 0 : el.clientHeight - rowHeight)
+      // Programmatic reveal aligns to a full row; manual scrolling stays free.
+      el.scrollTop = Math.max(0, Math.ceil(target / rowHeight) * rowHeight)
       setViewport((v) => ({ ...v, top: el.scrollTop }))
     }
   }, [index, id, reveal, descending, rowHeight, height, filtered])
@@ -771,7 +771,7 @@ function FieldControl({
 }) {
   const t = useT()
   const label = t(...field.label)
-  const multiline = /desc|tip/.test(field.key)
+  const multiline = field.multiline ?? /desc|tip/.test(field.key)
   let content
   switch (field.kind) {
     case 'ascf':

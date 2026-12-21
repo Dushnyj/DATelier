@@ -687,12 +687,24 @@ test('catalog only exposes supported originals without read-only or hash panels'
     'itemname-ru.dat',
     'gametip-e.dat',
     'gametip-ru.dat',
+    'castlename-e.dat',
+    'castlename-ru.dat',
+    'servername-e.dat',
+    'servername-ru.dat',
+    'staticobject-e.dat',
+    'staticobject-ru.dat',
+    'productname-e.dat',
+    'productname-ru.dat',
+    'hennagrp-e.dat',
+    'hennagrp-ru.dat',
+    'symbolname-e.dat',
+    'symbolname-ru.dat',
   ])
   await expect(page.locator('.sourcePane h2')).toHaveText('systemmsg-e.dat')
   await expect(page.locator('.row')).toHaveCount(0)
   await expect(page.locator('body')).not.toContainText(/демо|demo/i)
   await toggle.click()
-  await expect(page.locator('#dat-list [role=option]')).toHaveCount(18)
+  await expect(page.locator('#dat-list [role=option]')).toHaveCount(30)
   await page.locator('.fileSearch input').fill('systemmsg')
   await expect(page.locator('#dat-list [role=option]')).toHaveCount(2)
   await page.keyboard.press('ArrowDown')

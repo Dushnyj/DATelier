@@ -20,7 +20,7 @@ import {
   type EditableDocument,
   type ExportSource,
 } from './documents.ts'
-import { profileForFilename, profileLabel, type ProfileId } from './profiles.ts'
+import { originalNames, profileForFilename, profileLabel, type ProfileId } from './profiles.ts'
 import { blankTextRow, type TextRow } from './textTable.ts'
 import { getStructuredProfile, type StructuredProfileId } from './structuredProfiles.ts'
 import { createStructuredRow, type StructuredRow } from './structuredTable.ts'
@@ -386,7 +386,7 @@ export function StructuredRowDialog({
         className="dialogBody stack"
         onSubmit={(e) => {
           e.preventDefault()
-          if (!error) submit(createStructuredRow(profile, values.map(Number), from))
+          if (!error) submit(createStructuredRow(profile, values.map(Number), from, existing))
         }}
       >
         {keys.map((key, i) => {
@@ -487,8 +487,8 @@ export function Help({ close }: Close) {
         </p>
         <p>
           {t(
-            'SystemMsg, SysString, NpcString, ClassInfo, InstantZoneData, NpcName, SkillName, ItemName и GameTip (EN/RU) открываются и сохраняются в GamekitData413. Также доступны открытые DAT, таблицы TXT/TSV и JSON. Исходные файлы в библиотеке не изменяются.',
-            'SystemMsg, SysString, NpcString, ClassInfo, InstantZoneData, NpcName, SkillName, ItemName and GameTip (EN/RU) open and save in GamekitData413. Plain DAT, TXT/TSV and JSON are also supported. Library originals stay unchanged.',
+            `Поддерживаемые DAT (EN/RU): ${originalNames.length}. Клиентские файлы открываются и сохраняются в GamekitData413. Также доступны открытые DAT, таблицы TXT/TSV и JSON. Исходные файлы в библиотеке не изменяются.`,
+            `Supported DAT files (EN/RU): ${originalNames.length}. Client files open and save in GamekitData413. Plain DAT, TXT/TSV and JSON are also supported. Library originals stay unchanged.`,
           )}
         </p>
         <p>

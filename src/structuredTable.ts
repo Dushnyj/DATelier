@@ -78,6 +78,7 @@ export function createStructuredRow(
   profile: StructuredProfileId,
   keyValues: readonly number[],
   from?: StructuredRow,
+  existing?: readonly StructuredRow[],
 ): StructuredRow {
   const definition = getStructuredProfile(profile)
   if (keyValues.length !== definition.keyFields.length || [...keyValues].some((value) => !u32(value)))
@@ -85,6 +86,27 @@ export function createStructuredRow(
   const values: StructuredRow['values'] = {}
   for (const field of definition.fields)
     values[field.key] = from ? cloneStructuredValue(from.values[field.key]) : initialValue(field)
+  // Some schemas store a separate ordinal alongside the stable identity.
+  // Suggest a fresh value for a newly added/copied record without ever
+  // renumbering existing rows or deriving the value during serialization.
+  if (existing)
+    for (const field of definition.fields) {
+      if (!field.incrementOnCreate || field.kind !== 'uint' || definition.keyFields.includes(field.key))
+        continue
+      const used = new Set<number>()
+      let next = u32(field.defaultValue) ? field.defaultValue : 0
+      for (const row of existing) {
+        const current = row.values[field.key]
+        if (!u32(current)) continue
+        used.add(current)
+        next = Math.max(next, current + 1)
+      }
+      if (!u32(next)) {
+        next = 0
+        while (used.has(next)) next++
+      }
+      values[field.key] = next
+    }
   definition.keyFields.forEach((key, index) => {
     values[key] = keyValues[index]
   })

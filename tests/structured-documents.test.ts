@@ -16,8 +16,8 @@ import { decodeGamekit413WithProfile } from '../src/gamekit413.ts'
 import { readStructuredTable, createStructuredRow } from '../src/structuredTable.ts'
 const t = (_ru: string, en: string) => en
 
-test('registry routes four structured EN/RU families and exposes eighteen originals', () => {
-  assert.equal(originalNames.length, 18)
+test('registry routes four structured EN/RU families and exposes thirty originals', () => {
+  assert.equal(originalNames.length, 30)
   for (const name of ['npcname', 'skillname', 'itemname', 'gametip'] as const) {
     assert.equal(profileForFilename(name + '-RU-edited.dat'), name)
     assert.ok(originalNames.includes(name + '-e.dat'))
