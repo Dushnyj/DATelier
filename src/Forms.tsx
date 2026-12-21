@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Download, TriangleAlert } from 'lucide-react'
 import {
   blank,
@@ -23,7 +23,12 @@ import {
 import { originalNames, profileForFilename, profileLabel, type ProfileId } from './profiles.ts'
 import { blankTextRow, type TextRow } from './textTable.ts'
 import { getStructuredProfile, type StructuredProfileId } from './structuredProfiles.ts'
-import { createStructuredRow, type StructuredRow } from './structuredTable.ts'
+import {
+  createStructuredRow,
+  structuredText,
+  validateStructuredRow,
+  type StructuredRow,
+} from './structuredTable.ts'
 import { download, unsupportedOriginalName } from './catalog.ts'
 
 type Close = { close: () => void }
@@ -131,7 +136,10 @@ export function ExportDialog({
   const { doc, rows } = source
   const t = useT(),
     [format, setFormat] = useState<Format>(doc.format === 'txt' ? 'dat' : doc.format)
-  const [name, setName] = useState(doc.name.replace(/\.[^.]+$/, '') + '-edited')
+  const originalStem = doc.name.replace(/\.[^.]+$/, '')
+  const originalExtension = /\.(dat|txt|json)$/i.exec(doc.name)?.[1]
+  const extension = originalExtension?.toLowerCase() === format ? originalExtension : format
+  const [name, setName] = useState(originalStem)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [progress, setProgress] = useState<EncodeProgress>()
@@ -163,7 +171,11 @@ export function ExportDialog({
     try {
       if (!name.trim() || /[<>:"/\\|?*]/.test(name))
         throw Error(t('Укажите корректное имя файла.', 'Enter a valid filename.'))
-      const file = name.trim().replace(/\.(dat|txt|tsv|json)$/i, '') + '.' + format
+      const trimmed = name.trim()
+      // The untouched default is the source basename, including any dots or
+      // suffix already present in it. Strip a typed extension only on rename.
+      const stem = trimmed === originalStem ? trimmed : trimmed.replace(/\.(dat|txt|tsv|json)$/i, '')
+      const file = stem + '.' + extension
       const namedProfile = profileForFilename(file)
       if (
         format !== 'json' &&
@@ -211,7 +223,7 @@ export function ExportDialog({
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
-            <span>.{format}</span>
+            <span>.{extension}</span>
           </div>
         </label>
         <Dropdown
@@ -351,32 +363,79 @@ export function StructuredRowDialog({
 } & Close) {
   const t = useT()
   const descriptor = getStructuredProfile(profile)
-  const keys = descriptor.keyFields
-  const used = new Set(existing.map((r) => r.id))
+  const keys = descriptor.keyFields.filter((key) => !descriptor.fields.find((f) => f.key === key)?.virtual)
+  const extra = (descriptor.createFields ?? []).filter((key) => !keys.includes(key))
+  const fieldFor = (key: string) => descriptor.fields.find((f) => f.key === key)!
+  const fields = [...keys, ...extra].map(fieldFor)
+  const numericKeys = keys.every((key) => ['uint', 'int', 'byte'].includes(fieldFor(key).kind))
+  const virtual = descriptor.fields.some((f) => f.virtual)
+  const used = useMemo(() => new Set(existing.map((r) => r.id)), [existing])
   const [values, setValues] = useState<string[]>(() => {
-    // Duplicate a skill as another level of the same ID by default; other
-    // additions choose a fresh ID without ever collapsing compound identities.
-    if (from && keys.length === 2) {
-      const first = Number(from.values[keys[0]])
-      let level = Number(from.values[keys[1]]) + 1
-      while (u32(level) && used.has(first + ':' + level)) level++
-      if (u32(level)) return [String(first), String(level)]
+    let identity: string[]
+    if (from && virtual) {
+      identity = keys.map((key) => structuredText(from.values[key]))
+    } else if (numericKeys) {
+      // For a compound numeric key propose the next level of an existing
+      // ID when duplicating; other additions suggest a fresh ID.
+      if (from && keys.length === 2) {
+        const first = Number(from.values[keys[0]])
+        let level = Number(from.values[keys[1]]) + 1
+        while (u32(level) && used.has(first + ':' + level)) level++
+        if (u32(level)) identity = [String(first), String(level)]
+        else identity = []
+      } else identity = []
+      if (!identity.length) {
+        const ids = new Set(existing.map((r) => Number(r.values[keys[0]])))
+        let next = existing.reduce((n, r) => Math.max(n, Number(r.values[keys[0]]) + 1), 1)
+        if (!u32(next)) {
+          next = 0
+          while (ids.has(next)) next++
+        }
+        identity = keys.map((_, i) => String(i ? 1 : next))
+      }
+    } else {
+      // A new/duplicated text-keyed record needs an explicit new alias.
+      identity = keys.map((key) => (['uint', 'int', 'byte'].includes(fieldFor(key).kind) ? '0' : ''))
     }
-    const ids = new Set(existing.map((r) => Number(r.values[keys[0]])))
-    let next = existing.reduce((n, r) => Math.max(n, Number(r.values[keys[0]]) + 1), 1)
-    if (!u32(next)) {
-      next = 0
-      while (ids.has(next)) next++
-    }
-    return keys.map((_, i) => String(i ? 1 : next))
+    return [
+      ...identity,
+      ...extra.map((key) => structuredText(from?.values[key] ?? fieldFor(key).defaultValue ?? 0)),
+    ]
   })
-  const valid = values.every((v) => /^\d+$/.test(v) && u32(+v))
-  const duplicate = valid && used.has(values.map((v) => String(+v)).join(':'))
-  const error = !valid
-    ? t('Введите целые значения от 0 до 4294967295.', 'Enter integers from 0 to 4294967295.')
-    : duplicate
-      ? t('Такая запись уже существует.', 'This record already exists.')
-      : ''
+  const numberField = (kind: string) => kind === 'uint' || kind === 'int' || kind === 'byte'
+  let error = ''
+  const parsed: (string | number)[] = values.map((v, i) => {
+    const kind = fields[i].kind
+    if (numberField(kind)) {
+      const n = Number(v)
+      const valid =
+        kind === 'int'
+          ? /^-?\d+$/.test(v) && Number.isInteger(n) && n >= -2147483648 && n <= 2147483647
+          : /^\d+$/.test(v) && u32(n) && (kind !== 'byte' || n <= 255)
+      if (!valid && !error) error = t('Введите допустимое целое значение.', 'Enter a valid integer.')
+      return n
+    }
+    if (i < keys.length && !v.trim() && !error)
+      error = t('Укажите уникальное имя записи.', 'Enter a unique record name.')
+    return v
+  })
+  let candidate: StructuredRow | undefined
+  if (!error) {
+    try {
+      candidate = createStructuredRow(profile, parsed.slice(0, keys.length), from, existing)
+      extra.forEach((key, i) => {
+        const value = parsed[keys.length + i]
+        const kind = fieldFor(key).kind
+        if (numberField(kind) && typeof value === 'number') candidate!.values[key] = value
+        else if (kind === 'unicode' && typeof value === 'string') candidate!.values[key] = value
+        else throw Error(t('Неверное дополнительное поле.', 'Invalid additional field.'))
+      })
+      validateStructuredRow(candidate, profile, t)
+      if (used.has(candidate.id)) error = t('Такая запись уже существует.', 'This record already exists.')
+    } catch {
+      error = t('Некорректный ключ или значение записи.', 'Invalid record key or value.')
+    }
+  }
   return (
     <Modal
       title={from ? t('Дублировать запись', 'Duplicate record') : t('Добавить запись', 'Add record')}
@@ -386,33 +445,49 @@ export function StructuredRowDialog({
         className="dialogBody stack"
         onSubmit={(e) => {
           e.preventDefault()
-          if (!error) submit(createStructuredRow(profile, values.map(Number), from, existing))
+          if (!error && candidate) submit(candidate)
         }}
       >
-        {keys.map((key, i) => {
-          const field = descriptor.fields.find((f) => f.key === key)
-          return (
-            <label className="field" key={key}>
-              {field ? t(field.label[0], field.label[1]) : key}
-              <input
-                type="text"
-                inputMode="numeric"
-                autoFocus={i === 0}
-                value={values[i]}
-                onChange={(e) => {
-                  const value = e.target.value
-                  setValues((old) => old.map((v, j) => (i === j ? value : v)))
-                }}
-              />
-            </label>
-          )
-        })}
+        {fields.map((field, i) => (
+          <label className="field" key={field.key}>
+            {t(...field.label)}
+            <input
+              type="text"
+              inputMode={numberField(field.kind) ? 'numeric' : undefined}
+              autoFocus={i === 0}
+              spellCheck={false}
+              value={values[i]}
+              onChange={(e) => {
+                const value = e.target.value
+                setValues((old) => old.map((v, j) => (j === i ? value : v)))
+              }}
+            />
+          </label>
+        ))}
+        {!numericKeys && (
+          <p className="muted">
+            {profile === 'commandname'
+              ? t(
+                  'Имя команды должно быть уникальным. Числовые ID и номер могут повторяться.',
+                  'A command alias must be unique. Numeric ID and number may repeat.',
+                )
+              : t('Укажите уникальный ключ записи.', 'Choose a unique record key.')}
+          </p>
+        )}
+        {virtual && (
+          <p className="muted">
+            {t(
+              'Порядковый номер вхождения определяется автоматически по порядку строк в DAT.',
+              'The occurrence number is derived automatically from DAT row order.',
+            )}
+          </p>
+        )}
         <AlertLine msg={error} />
         <div className="actions">
           <button type="button" className="outline" onClick={close}>
             {t('Отмена', 'Cancel')}
           </button>
-          <button type="submit" className="primary" disabled={!!error}>
+          <button className="primary" disabled={!!error}>
             {t('Добавить', 'Add')}
           </button>
         </div>
@@ -487,8 +562,8 @@ export function Help({ close }: Close) {
         </p>
         <p>
           {t(
-            `Поддерживаемые DAT (EN/RU): ${originalNames.length}. Клиентские файлы открываются и сохраняются в GamekitData413. Также доступны открытые DAT, таблицы TXT/TSV и JSON. Исходные файлы в библиотеке не изменяются.`,
-            `Supported DAT files (EN/RU): ${originalNames.length}. Client files open and save in GamekitData413. Plain DAT, TXT/TSV and JSON are also supported. Library originals stay unchanged.`,
+            `Поддерживаемые DAT: ${originalNames.length}. Клиентские файлы открываются и сохраняются в GamekitData413. Также доступны открытые DAT, таблицы TXT/TSV и JSON. Исходные файлы в библиотеке не изменяются.`,
+            `Supported DAT files: ${originalNames.length}. Client files open and save in GamekitData413. Plain DAT, TXT/TSV and JSON are also supported. Library originals stay unchanged.`,
           )}
         </p>
         <p>

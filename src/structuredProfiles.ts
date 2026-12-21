@@ -1,66 +1,16 @@
-import type { GamekitCrcProfile } from './gamekit413.ts'
 import type { AscfValue } from './binary.ts'
-
-export type StructuredValue = number | string | AscfValue | number[] | string[]
-type Label = readonly [string, string]
-export type StructuredGroup = 'basic' | 'description' | 'set' | 'enchant' | 'advanced'
-export const structuredGroupLabels: Record<StructuredGroup, Label> = {
-  basic: ['Основное', 'General'],
-  description: ['Описание', 'Description'],
-  set: ['Комплект', 'Set'],
-  enchant: ['Заточка', 'Enchant bonus'],
-  advanced: ['Параметры', 'Parameters'],
-}
-export type StructuredFieldKind =
-  'uint' | 'int' | 'byte' | 'ascf' | 'unicode' | 'bytes' | 'unicodeList' | 'rgb'
-
-export type StructuredField = {
-  key: string
-  label: Label
-  kind: StructuredFieldKind
-  section: 'main' | 'advanced'
-  group: StructuredGroup
-  groupLabel: Label
-  /** Length of a fixed byte array, including RGB. */
-  length?: number
-  /** Override presentation of an editable text field. */
-  multiline?: boolean
-  /** Suggest a free ordinal when creating/cloning a row, not when reading or writing it. */
-  incrementOnCreate?: boolean
-  /** Template for a freshly created row. Never serialized as metadata. */
-  defaultValue?: StructuredValue
-}
-
-function field(
-  key: string,
-  label: Label,
-  kind: StructuredFieldKind,
-  group: StructuredGroup = 'basic',
-  options: Pick<StructuredField, 'length' | 'defaultValue' | 'multiline' | 'incrementOnCreate'> = {},
-): StructuredField {
-  return {
-    key,
-    label,
-    kind,
-    group,
-    groupLabel: structuredGroupLabels[group],
-    section: group === 'advanced' ? 'advanced' : 'main',
-    ...options,
-  }
-}
-
-type StructuredDescriptor = {
-  id: string
-  label: Label
-  crcProfile: GamekitCrcProfile
-  keyFields: readonly string[]
-  fields: readonly StructuredField[]
-  summaryField: string
-  secondaryField?: string
-}
-
+import { field, type StructuredDescriptor, type StructuredField } from './structuredSchema.ts'
+import { neutralComplexProfiles } from './neutralComplexProfiles.ts'
+import { neutralSkillProfiles } from './neutralSkillProfiles.ts'
+import { neutralMiscProfiles } from './neutralMiscProfiles.ts'
+export * from './structuredSchema.ts'
 const id = field('id', ['ID', 'ID'], 'uint')
 const description = field('description', ['Описание', 'Description'], 'ascf', 'description')
+const coordinates = [
+  field('loc_x', ['Координата X', 'Coordinate X'], 'float', 'coordinates'),
+  field('loc_y', ['Координата Y', 'Coordinate Y'], 'float', 'coordinates'),
+  field('loc_z', ['Координата Z', 'Coordinate Z'], 'float', 'coordinates'),
+]
 const none: AscfValue = { text: 'none', mode: 'a', terminated: true }
 
 // Physical storage order matches the High Five (Scryde) DDFs.
@@ -244,11 +194,196 @@ export const structuredProfiles = {
       field('UNK_0', ['UNK_0 (UINT)', 'UNK_0 (UINT)'], 'uint', 'advanced', { defaultValue: 1 }),
     ],
   },
+  huntingzone: {
+    id: 'huntingzone',
+    label: ['Зоны охоты', 'Hunting zones'],
+    crcProfile: 'GamekitData413',
+    keyFields: ['id'],
+    listKeyFields: ['id', 'level'],
+    summaryField: 'name',
+    fields: [
+      id,
+      field('hunting_type', ['Тип зоны (UINT)', 'Zone type (UINT)'], 'uint'),
+      field('level', ['Уровень', 'Level'], 'uint'),
+      field('unk_1', ['UNK_1 (UINT)', 'UNK_1 (UINT)'], 'uint', 'advanced'),
+      ...coordinates,
+      field('extra', ['Доп. строка (extra)', 'Extra string'], 'ascf', 'advanced'),
+      field('affiliated_area_id', ['ID области', 'Area ID'], 'uint'),
+      field('name', ['Название зоны', 'Zone name'], 'ascf'),
+    ],
+  },
+  raiddata: {
+    id: 'raiddata',
+    label: ['Рейдовые боссы', 'Raid bosses'],
+    crcProfile: 'GamekitData413',
+    keyFields: ['id'],
+    listKeyFields: ['id', 'npc_id', 'npc_level'],
+    summaryField: 'raid_desc',
+    fields: [
+      id,
+      field('npc_id', ['ID NPC', 'NPC ID'], 'uint'),
+      field('npc_level', ['Ур. NPC', 'NPC lvl'], 'uint'),
+      field('affiliated_area_id', ['ID области', 'Area ID'], 'uint'),
+      ...coordinates,
+      field('raid_desc', ['Описание босса', 'Boss description'], 'ascf', 'description', {
+        multiline: true,
+      }),
+    ],
+  },
+  actionname: {
+    id: 'actionname',
+    label: ['Действия персонажа', 'Character actions'],
+    crcProfile: 'Lineage2Ver413',
+    keyFields: ['id'],
+    summaryField: 'cmd',
+    secondaryField: 'name',
+    fields: [
+      field('tag', ['Tag (UINT)', 'Tag (UINT)'], 'uint', 'advanced', { defaultValue: 1 }),
+      id,
+      field('type', ['Type (INT)', 'Type (INT)'], 'int', 'advanced', { defaultValue: -1 }),
+      field('category', ['Категория (UINT)', 'Category (UINT)'], 'uint', 'categories'),
+      // cat2_cnt is a packed CNTR derived from the exact list length.
+      // Its values are signed INT, including negative values in the originals.
+      field('c', ['Доп. категории (c)', 'Additional categories (c)'], 'intList', 'categories'),
+      field('cmd', ['Название действия (cmd)', 'Action title (cmd)'], 'ascf'),
+      field('icon', ['Ресурс иконки', 'Icon resource'], 'ascf'),
+      field('name', ['Описание действия (name)', 'Action description (name)'], 'ascf', 'description', {
+        multiline: true,
+      }),
+      field('desc', ['Команда (desc)', 'Command token (desc)'], 'unicode'),
+    ],
+  },
+  commandname: {
+    id: 'commandname',
+    label: ['Игровые команды', 'Game commands'],
+    crcProfile: 'Lineage2Ver413',
+    // Aliases such as a and attack share both numeric fields. The exact alias
+    // text, not the ASCF flags or either numeric value, identifies a row.
+    keyFields: ['name'],
+    listKeyFields: ['id', 'nbr'],
+    editableKeyFields: ['name'],
+    createFields: ['id', 'nbr'],
+    summaryField: 'name',
+    fields: [
+      field('nbr', ['Номер (nbr)', 'Number (nbr)'], 'uint', 'basic', { columnLabel: ['Номер', 'No.'] }),
+      id,
+      field('name', ['Имя команды', 'Command alias'], 'ascf'),
+    ],
+  },
+  optiondata_client: {
+    id: 'optiondata_client',
+    label: ['Описание бонусов', 'Option descriptions'],
+    crcProfile: 'GamekitData413',
+    keyFields: ['id'],
+    listKeyFields: ['id', 'level', 'var_of_level'],
+    summaryField: 'effect1_desc',
+    secondaryField: 'effect2_desc',
+    fields: [
+      id,
+      field('level', ['Level (UINT)', 'Level (UINT)'], 'uint', 'basic', {
+        columnLabel: ['Level', 'Level'],
+      }),
+      field('var_of_level', ['Var of level (UINT)', 'Var of level (UINT)'], 'uint', 'basic', {
+        columnLabel: ['Var', 'Var'],
+      }),
+      field('effect1_desc', ['Описание эффекта 1', 'Effect description 1'], 'ascf', 'description', {
+        multiline: true,
+      }),
+      field('effect2_desc', ['Описание эффекта 2', 'Effect description 2'], 'ascf', 'description', {
+        multiline: true,
+      }),
+      field('effect3_desc', ['Описание эффекта 3', 'Effect description 3'], 'ascf', 'description', {
+        multiline: true,
+      }),
+    ],
+  },
+  variationeffectgrp: {
+    id: 'variationeffectgrp',
+    label: ['Эффекты аугментации', 'Augmentation effects'],
+    crcProfile: 'Lineage2Ver413',
+    // The DDF does not define the semantics of these five parameters. Keep
+    // their full tuple as the identity; do not merge distinct effects.
+    keyFields: ['int1', 'int2', 'int3', 'int4', 'int5'],
+    summaryField: 'effect',
+    secondaryField: 'attribute',
+    fields: [
+      field('int1', ['int1 (UINT)', 'int1 (UINT)'], 'uint', 'basic', { columnLabel: ['int1', 'int1'] }),
+      field('int2', ['int2 (UINT)', 'int2 (UINT)'], 'uint', 'basic', { columnLabel: ['int2', 'int2'] }),
+      field('int3', ['int3 (UINT)', 'int3 (UINT)'], 'uint', 'basic', { columnLabel: ['int3', 'int3'] }),
+      field('int4', ['int4 (UINT)', 'int4 (UINT)'], 'uint', 'basic', { columnLabel: ['int4', 'int4'] }),
+      field('int5', ['int5 (UINT)', 'int5 (UINT)'], 'uint', 'basic', { columnLabel: ['int5', 'int5'] }),
+      field('effect', ['Ресурс эффекта', 'Effect resource'], 'unicode'),
+      field('attribute', ['Атрибут', 'Attribute'], 'ascf'),
+    ],
+  },
+  creditgrp: {
+    id: 'creditgrp',
+    label: ['Титры', 'Credits'],
+    crcProfile: 'Lineage2Ver413',
+    keyFields: ['id'],
+    summaryField: 'html',
+    secondaryField: 'image',
+    fields: [
+      id,
+      field('html', ['HTML-ресурс', 'HTML resource'], 'ascf'),
+      field('image', ['Ресурс изображения', 'Image resource'], 'ascf'),
+      field('time', ['Время (time)', 'Time (time)'], 'uint'),
+      field('align', ['Выравнивание (код)', 'Alignment (code)'], 'uint'),
+    ],
+  },
+  eula: {
+    id: 'eula',
+    label: ['Пользовательское соглашение', 'User agreement'],
+    crcProfile: 'GamekitData413',
+    singleRecord: true,
+    keyFields: [],
+    summaryField: 'eula',
+    fields: [
+      field('eula', ['Текст соглашения', 'Agreement text'], 'ascf', 'description', {
+        multiline: true,
+        defaultValue: { text: '', mode: 'u', terminated: true },
+      }),
+      field('fin1', ['fin1 (ASCF)', 'fin1 (ASCF)'], 'ascf', 'advanced', {
+        defaultValue: { text: '\r\n', mode: 'a', terminated: true },
+      }),
+      field('fin2', ['fin2 (ASCF)', 'fin2 (ASCF)'], 'ascf', 'advanced', {
+        defaultValue: { text: '\r\n', mode: 'a', terminated: true },
+      }),
+      field('fin3', ['fin3 (ASCF)', 'fin3 (ASCF)'], 'ascf', 'advanced', {
+        defaultValue: { text: 'SafePackage', mode: 'a', terminated: true },
+      }),
+    ],
+  },
+  ...neutralComplexProfiles,
+  ...neutralSkillProfiles,
+  ...neutralMiscProfiles,
 } as const satisfies Record<string, StructuredDescriptor>
 
 export type StructuredProfileId = keyof typeof structuredProfiles
-export type StructuredProfile = Omit<StructuredDescriptor, 'id'> & { id: StructuredProfileId }
-export const getStructuredProfile = (id: StructuredProfileId): StructuredProfile => structuredProfiles[id]
+export type StructuredProfile = Omit<StructuredDescriptor, 'id'> & {
+  id: StructuredProfileId
+  wireFields: readonly StructuredField[]
+}
+const profiles = new Map<StructuredProfileId, StructuredProfile>(
+  Object.entries(structuredProfiles).map(([id, descriptor]) => {
+    const schema: StructuredDescriptor = descriptor
+    return [
+      id as StructuredProfileId,
+      {
+        ...schema,
+        id: id as StructuredProfileId,
+        wireFields: schema.fields,
+        fields: schema.fields.filter((f) => !f.countOf),
+      },
+    ]
+  }),
+)
+export const getStructuredProfile = (id: StructuredProfileId): StructuredProfile => profiles.get(id)!
 export function isStructuredProfile(id: unknown): id is StructuredProfileId {
   return typeof id === 'string' && Object.hasOwn(structuredProfiles, id)
+}
+
+export function hasFixedStructuredRows(id: StructuredProfileId) {
+  const schema = getStructuredProfile(id)
+  return !!schema.singleRecord || schema.recordCount !== undefined || schema.fixedRows !== undefined
 }

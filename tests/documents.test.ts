@@ -18,13 +18,17 @@ import { session, workspaceReducer, snapshot, unsaved } from '../src/Workspace.t
 import { blank } from '../src/model.ts'
 
 const t = (_ru: string, en: string) => en
-const counts = { sysstring: 3674, npcstring: 6341, classinfo: 12, instantzonedata: 187 }
+const counts = { sysstring: 3674, npcstring: 6341, classinfo: 12, instantzonedata: 187, obscene: 0 }
 test('registry exposes the supported EN/RU families and handles edited filenames', () => {
-  assert.equal(originalNames.length, 30)
-  assert.equal(new Set(originalNames).size, 30)
-  for (const name of originalNames) assert.equal(profileForFilename(name.toUpperCase()), name.split('-')[0])
+  assert.equal(originalNames.length, 70)
+  assert.equal(new Set(originalNames).size, 70)
+  for (const name of originalNames)
+    assert.equal(
+      profileForFilename(name.toUpperCase()),
+      name.replace(/-(?:e|ru)\.dat$/, '').replace(/\.dat$/, ''),
+    )
   assert.equal(profileForFilename('NPCSTRING-RU-edited.DAT'), 'npcstring')
-  assert.equal(profileForFilename('actionname-e.dat'), undefined)
+  assert.equal(profileForFilename('creditgrp-e.dat'), 'creditgrp')
 })
 
 for (const profile of Object.keys(textProfiles) as TextProfileId[]) {
@@ -49,7 +53,8 @@ for (const profile of Object.keys(textProfiles) as TextProfileId[]) {
           (await decodeGamekit413WithProfile(reserialized)).payload,
           (await decodeGamekit413WithProfile(source)).payload,
         )
-        const rows = doc.rows.map((r, i) => (i ? r : { ...r, ...patchText(r, 'Проверка DATelier $s1 🚀') }))
+        const baseRows = doc.rows.length ? doc.rows : [blankTextRow(1)]
+        const rows = baseRows.map((r, i) => (i ? r : { ...r, ...patchText(r, 'Проверка DATelier $s1 🚀') }))
         const saved = await makeDocument({ kind: 'text', doc, rows }, 'dat', t)
         const reopened = await parseDocument(name.replace('.dat', '-edited.dat'), saved, t)
         assert.ok(isTextDocument(reopened))
@@ -196,7 +201,9 @@ test('empty renamed binary explicitly asks for a table type; identified SystemMs
     (err: unknown) =>
       err instanceof ProfileRequiredError &&
       err.candidates.includes('systemmsg') &&
-      err.candidates.includes('sysstring'),
+      err.candidates.includes('sysstring') &&
+      err.candidates.includes('obscene') &&
+      !err.candidates.includes('eula'),
   )
   const chosen = await parseDocument('empty.dat', empty, t, 'sysstring')
   assert.ok(isTextDocument(chosen))

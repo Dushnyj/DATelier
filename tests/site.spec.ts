@@ -679,6 +679,8 @@ test('catalog only exposes supported originals without read-only or hash panels'
     'classinfo-ru.dat',
     'instantzonedata-e.dat',
     'instantzonedata-ru.dat',
+    'obscene-e.dat',
+    'obscene-ru.dat',
     'npcname-e.dat',
     'npcname-ru.dat',
     'skillname-e.dat',
@@ -699,12 +701,50 @@ test('catalog only exposes supported originals without read-only or hash panels'
     'hennagrp-ru.dat',
     'symbolname-e.dat',
     'symbolname-ru.dat',
+    'huntingzone-e.dat',
+    'huntingzone-ru.dat',
+    'raiddata-e.dat',
+    'raiddata-ru.dat',
+    'actionname-e.dat',
+    'actionname-ru.dat',
+    'commandname-e.dat',
+    'commandname-ru.dat',
+    'optiondata_client-e.dat',
+    'optiondata_client-ru.dat',
+    'variationeffectgrp-e.dat',
+    'variationeffectgrp-ru.dat',
+    'creditgrp-e.dat',
+    'creditgrp-ru.dat',
+    'EULA-e.dat',
+    'eula-ru.dat',
+    'AdditionalItemgrp.dat',
+    'etcitemgrp.dat',
+    'chargrp.dat',
+    'Recipe-c.dat',
+    'vehiclepartsgrp.dat',
+    'skillgrp.dat',
+    'skillsoundgrp.dat',
+    'skillsoundsource.dat',
+    'mobskillanimgrp.dat',
+    'musicinfo.dat',
+    'shortcutalias.dat',
+    'EnterEventgrp.dat',
+    'exceptionminimapdata.dat',
+    'goodsicon.dat',
+    'logongrp.dat',
+    'mantleexception.dat',
+    'posteffectdata.dat',
+    'charcreategrp.dat',
+    'sceneplayerdata.dat',
+    'ridedata.dat',
+    'transformdata.dat',
+    'Hairaccessorylocgrp.dat',
   ])
   await expect(page.locator('.sourcePane h2')).toHaveText('systemmsg-e.dat')
   await expect(page.locator('.row')).toHaveCount(0)
   await expect(page.locator('body')).not.toContainText(/демо|demo/i)
   await toggle.click()
-  await expect(page.locator('#dat-list [role=option]')).toHaveCount(30)
+  await expect(page.locator('#dat-list [role=option]')).toHaveCount(70)
   await page.locator('.fileSearch input').fill('systemmsg')
   await expect(page.locator('#dat-list [role=option]')).toHaveCount(2)
   await page.keyboard.press('ArrowDown')
@@ -725,7 +765,11 @@ test('catalog only exposes supported originals without read-only or hash panels'
     expect(actual.equals(await readFile(filename))).toBe(true)
     await page.locator('button.catalogGrid').first().click()
     await expect(toggle).toHaveText('systemmsg-e.dat')
-    await input(page).setInputFiles(path.resolve('public/originals/actionname-e.dat'))
+    await input(page).setInputFiles({
+      name: 'armorgrp.dat',
+      mimeType: 'application/octet-stream',
+      buffer: Buffer.from('ActiveAnticheatCrypt'),
+    })
     await expect(page.getByRole('alert')).toBeVisible()
     await expect(toggle).toHaveText('systemmsg-e.dat')
   } else await expect(page.getByText(/только индекс/)).toBeVisible()
@@ -755,7 +799,7 @@ for (const [name, expected, updated] of [
     const pending = page.waitForEvent('download')
     await page.locator('dialog').getByRole('button', { name: 'Скачать', exact: true }).click()
     const downloaded = await pending
-    expect(downloaded.suggestedFilename()).toBe(name.replace('.dat', '-edited.dat'))
+    expect(downloaded.suggestedFilename()).toBe(name)
     const encrypted = await readFile(await downloaded.path())
     expect(encrypted.subarray(0, 28).toString('utf16le')).toBe('GamekitData413')
     expect(encrypted.equals(original)).toBe(false)
@@ -964,7 +1008,7 @@ test('creating and exporting a document never modifies the selected original', a
   await expect(page.getByRole('slider')).toHaveValue('255')
   await page.getByLabel('Сообщение в чате').fill('Одна строка')
   const file = await exported(page, 'dat')
-  expect(file.name).toBe('systemmsg-e-edited.dat')
+  expect(file.name).toBe('systemmsg-e.dat')
   expect(file.buffer.subarray(0, 28).toString('utf16le')).toBe('GamekitData413')
   await chooseFile(page, file)
   await expect(page.getByLabel('Сообщение в чате')).toHaveValue('Одна строка')
@@ -996,11 +1040,31 @@ test('a same-name plain DAT stays separate from the catalog, is editable and reo
     .click()
   await expect(text).toHaveValue('Обновлено: $s1')
   const file = await exported(page, 'dat')
-  expect(file.name).toBe('systemmsg-ru-edited.dat')
+  expect(file.name).toBe('systemmsg-ru.dat')
   expect(file.buffer.equals(original.buffer)).toBe(false)
   await chooseFile(page, file)
   await page.locator('#row-1004').click()
   await expect(text).toHaveValue('Обновлено: $s1')
+})
+
+test('export defaults to the exact original filename and changes only the extension for another format', async ({
+  page,
+}) => {
+  const name = 'SYSTEMMSG-RU.DAT'
+  await chooseFile(page, await comparisonDat(name, [blank(1)]))
+  await btn(page, 'Скачать').click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByLabel('Имя файла')).toHaveValue('SYSTEMMSG-RU')
+  const pending = page.waitForEvent('download')
+  await dialog.getByRole('button', { name: 'Скачать', exact: true }).click()
+  expect((await pending).suggestedFilename()).toBe(name)
+  expect((await exported(page, 'json')).name).toBe('SYSTEMMSG-RU.json')
+  expect((await exported(page, 'txt')).name).toBe('SYSTEMMSG-RU.txt')
+  await btn(page, 'Скачать').click()
+  await dialog.getByLabel('Имя файла').fill('custom-copy')
+  const renamed = page.waitForEvent('download')
+  await dialog.getByRole('button', { name: 'Скачать', exact: true }).click()
+  expect((await renamed).suggestedFilename()).toBe('custom-copy.DAT')
 })
 
 test('editor and color field fit narrow screens, laptops and desktop', async ({ page }) => {

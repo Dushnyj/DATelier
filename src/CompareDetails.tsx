@@ -9,7 +9,7 @@ import {
   type ComparisonValue,
   type ComparisonField,
 } from './comparePresentation.ts'
-import type { RecordDifference, Identified } from './recordComparison.ts'
+import { displayRecordKey, type RecordDifference, type Identified } from './recordComparison.ts'
 import { Modal, useT } from './ui.tsx'
 import { screenPreviewAnimation, screenPreviewTimeout } from './screenSettings.ts'
 import './compare-details.css'
@@ -116,6 +116,7 @@ type SharedProps<G extends string> = {
   labels: Record<G, string>
   fields: DetailField<G>[]
   initialGroup?: G
+  recordTitle?: string
   close: () => void
   preview?: (fields: DetailField<G>[], play: number, setPlay: (n: number) => void) => ReactNode
 }
@@ -129,6 +130,7 @@ export function SharedCompareDetails<G extends string>({
   labels,
   fields,
   initialGroup,
+  recordTitle,
   close,
   preview,
 }: SharedProps<G>) {
@@ -147,7 +149,13 @@ export function SharedCompareDetails<G extends string>({
   const visible = fields.filter((field) => scope === 'all' || scope === field.group)
   return (
     <Modal
-      title={t('Различия', 'Differences') + ' · #' + item.id}
+      title={
+        t('Различия', 'Differences') +
+        ' · ' +
+        (recordTitle ??
+          (typeof item.id === 'string' && item.id.startsWith('@') ? t('команда', 'command') + ' ' : '#') +
+            displayRecordKey(item.id))
+      }
       onClose={close}
       variant="compareDetailsDialog"
     >

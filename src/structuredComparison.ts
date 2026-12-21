@@ -1,4 +1,9 @@
-import { compareRecordsBy, mergeRecordsBy, type RecordDifference } from './recordComparison.ts'
+import {
+  compareRecordsBy,
+  mergeRecordsBy,
+  displayRecordKey,
+  type RecordDifference,
+} from './recordComparison.ts'
 import {
   getStructuredProfile,
   structuredGroupLabels,
@@ -7,7 +12,16 @@ import {
   type StructuredValue,
   type StructuredProfileId,
 } from './structuredProfiles.ts'
-import { structuredValueEqual, cloneStructuredValue, type StructuredRow } from './structuredTable.ts'
+import {
+  structuredValueEqual,
+  normalizeStructuredOrdinals,
+  structuredText,
+  structuredFieldText,
+  cloneStructuredValue,
+  formatFloat32,
+  isFloat32Value,
+  type StructuredRow,
+} from './structuredTable.ts'
 import type { Translate } from './model.ts'
 import type { ComparisonField, ComparisonValue } from './comparePresentation.ts'
 import { modeLabel, terminatorLabel } from './textComparison.ts'
@@ -15,13 +29,17 @@ import { modeLabel, terminatorLabel } from './textComparison.ts'
 export type StructuredSetName = StructuredGroup
 export type StructuredDifference = RecordDifference<StructuredRow, StructuredSetName>
 type DetailField = Omit<ComparisonField, 'group'> & { group: StructuredSetName }
-const groupOrder: StructuredSetName[] = ['basic', 'description', 'set', 'enchant', 'advanced']
+const groupOrder = Object.keys(structuredGroupLabels) as StructuredSetName[]
 const groupFor = (field: StructuredField): StructuredSetName => field.group
 
 function editableFields(profile: StructuredProfileId): StructuredField[] {
   const descriptor = getStructuredProfile(profile)
-  // Keys are displayed by the shared list and never transferred independently.
-  return descriptor.fields.filter((f) => !descriptor.keyFields.includes(f.key))
+  // Numeric identity is immutable. A semantic alias may additionally have
+  // codec metadata (ASCF mode/terminator) that can differ even when the exact
+  // alias text, and therefore the key, is the same in both files.
+  return descriptor.fields.filter(
+    (f) => !descriptor.keyFields.includes(f.key) || descriptor.editableKeyFields?.includes(f.key),
+  )
 }
 function groupedFields(profile: StructuredProfileId) {
   const fields = editableFields(profile)
@@ -35,13 +53,9 @@ export function structuredComparisonLabels(
   profile: StructuredProfileId,
   t: Translate,
 ): Record<StructuredSetName, string> {
-  const labels = {
-    basic: t(...structuredGroupLabels.basic),
-    description: t(...structuredGroupLabels.description),
-    set: t(...structuredGroupLabels.set),
-    enchant: t(...structuredGroupLabels.enchant),
-    advanced: t(...structuredGroupLabels.advanced),
-  }
+  const labels = Object.fromEntries(
+    groupOrder.map((group) => [group, t(...structuredGroupLabels[group])]),
+  ) as Record<StructuredSetName, string>
   for (const field of editableFields(profile)) {
     const label = field.groupLabel
     if (label) labels[groupFor(field)] = t(label[0], label[1])
@@ -69,31 +83,35 @@ export function mergeStructured(
   const fields = groupedFields(profile)
   // Groups contain all dependent values. In particular a set's arrays,
   // independent raw counters and bonus descriptions move as one unit.
-  return mergeRecordsBy(
-    base,
-    differences,
-    (old, other, groups) => {
-      const values = { ...old.values }
-      for (const group of groups)
-        for (const field of fields.get(group) ?? [])
-          values[field.key] = cloneStructuredValue(other.values[field.key])
-      return { ...old, values }
-    },
-    (source) => ({
-      ...source,
-      values: Object.fromEntries(
-        Object.entries(source.values).map(([key, value]) => [key, cloneStructuredValue(value)]),
-      ),
-    }),
+  return normalizeStructuredOrdinals(
+    profile,
+    mergeRecordsBy(
+      base,
+      differences,
+      (old, other, groups) => {
+        const values = { ...old.values }
+        for (const group of groups)
+          for (const field of fields.get(group) ?? [])
+            values[field.key] = cloneStructuredValue(other.values[field.key])
+        return { ...old, values }
+      },
+      (source) => ({
+        ...source,
+        values: Object.fromEntries(
+          Object.entries(source.values).map(([key, value]) => [key, cloneStructuredValue(value)]),
+        ),
+      }),
+    ),
   )
 }
 
 const isAscf = (value: StructuredValue): value is Extract<StructuredValue, { text: string }> =>
-  typeof value === 'object' && !Array.isArray(value)
+  typeof value === 'object' && !Array.isArray(value) && 'text' in value
 function rawText(value: StructuredValue): string {
   if (typeof value === 'string') return value
   if (typeof value === 'number') return String(value)
-  if (Array.isArray(value)) return value.join(' · ')
+  if (Array.isArray(value)) return value.map((v) => structuredText(v)).join(' · ')
+  if (isFloat32Value(value)) return formatFloat32(value)
   return value.text
 }
 function visibleNul(s: string) {
@@ -119,12 +137,16 @@ function textValue(text: string, t: Translate, whitespace: boolean): ComparisonV
   }
 }
 const hex = (n: number) => n.toString(16).padStart(2, '0').toUpperCase()
+const floatHex = (bits: number) => '0x' + bits.toString(16).padStart(8, '0').toUpperCase()
 function valueFor(
   value: StructuredValue,
   field: StructuredField,
   t: Translate,
   whitespace = false,
 ): ComparisonValue {
+  if (isFloat32Value(value)) {
+    return { text: formatFloat32(value), detail: 'FLOAT32 · ' + floatHex(value.bits) }
+  }
   if (isAscf(value)) {
     const formatted = textValue(value.text, t, whitespace)
     const flags = `${modeLabel(value.mode)} · ${t('Терминатор', 'Terminator')}: ${terminatorLabel(value.terminated, t)}`
@@ -137,15 +159,31 @@ function valueFor(
     }
     if (field.kind === 'bytes')
       return { text: (value as number[]).map(hex).join(' '), detail: t('Байт: ', 'Bytes: ') + value.length }
+    const encoding =
+      (
+        {
+          intList: 'INT32',
+          uintList: 'UINT32',
+          byteList: 'BYTE',
+          floatList: 'FLOAT32',
+          tupleList: 'Tuple',
+          unicodeList: 'UTF-16LE',
+        } as Record<string, string>
+      )[field.kind] ?? field.kind
     if (!value.length)
       return {
         text: t('Пустой список', 'Empty list'),
         state: 'empty',
-        detail: t('Элементов: 0', 'Elements: 0') + ' · UTF-16LE',
+        detail: t('Элементов: 0', 'Elements: 0') + ' · ' + encoding,
       }
     return {
-      text: value.map((v, i) => `${i + 1}. ${JSON.stringify(v)}`).join('\n'),
-      detail: t('Элементов: ', 'Elements: ') + value.length + ' · UTF-16LE',
+      text: value
+        .map(
+          (v, i) =>
+            `${i + 1}. ${field.kind === 'floatList' ? formatFloat32({ bits: v as number }) + ' · ' + floatHex(v as number) : JSON.stringify(v)}`,
+        )
+        .join('\n'),
+      detail: t('Элементов: ', 'Elements: ') + value.length + ' · ' + encoding,
     }
   }
   if (typeof value === 'string') {
@@ -173,7 +211,9 @@ export function presentStructuredDifferences(
     .filter(
       (field) =>
         groups.includes(groupFor(field)) &&
-        (missing || changed(field, item) || groupFor(field) === 'set' || groupFor(field) === 'enchant'),
+        (missing ||
+          changed(field, item) ||
+          ['set', 'enchant', 'coordinates', 'categories'].includes(groupFor(field))),
     )
     .map((field) => {
       const a = item.base?.values[field.key],
@@ -198,8 +238,19 @@ export function presentStructuredDifferences(
     })
 }
 
-export function structuredSearchFields(row: StructuredRow): string[] {
-  return Object.values(row.values).flatMap((value) => (typeof value === 'number' ? [] : [rawText(value)]))
+export function structuredSearchFields(row: StructuredRow, profile?: StructuredProfileId): string[] {
+  const visibleKeys = profile ? getStructuredProfile(profile).listKeyFields : undefined
+  return [
+    ...Object.entries(row.values).flatMap(([key, value]) => {
+      if (isFloat32Value(value)) return [rawText(value), floatHex(value.bits)]
+      // Numeric identifier/reference fields are searchable as IDs; an
+      // unrelated reserved byte or numeric flag should not pollute ID search.
+      return typeof value === 'number' && !visibleKeys?.includes(key) && !/^(?:id|nbr|.+_id)$/i.test(key)
+        ? []
+        : [rawText(value)]
+    }),
+    ...(row.id.startsWith('@') ? ['/' + displayRecordKey(row.id)] : []),
+  ]
 }
 export function structuredSideDisplay(
   item: StructuredDifference,
@@ -210,19 +261,43 @@ export function structuredSideDisplay(
   const row = item[side]!
   const descriptor = getStructuredProfile(profile)
   const mainValue = row.values[descriptor.summaryField]
-  const mainText = rawText(mainValue)
+  const summaryField = descriptor.fields.find((f) => f.key === descriptor.summaryField)!
+  const mainText = structuredFieldText(summaryField, mainValue)
   const context = visibleNul(mainText) || t('Пусто', 'Empty')
+  // Show declared list context separately per side. In particular a command
+  // alias is its logical identity, not either repeated numeric routing field.
+  const contextFields = descriptor.listKeyFields?.filter((key) => !descriptor.keyFields.includes(key))
+  const listContext = contextFields?.length
+    ? contextFields
+        .map((key) => {
+          const name =
+            key === 'id'
+              ? 'ID'
+              : key === 'nbr'
+                ? t('№', 'No.')
+                : t(...(descriptor.fields.find((f) => f.key === key)?.label ?? [key, key]))
+          return name + ': ' + rawText(row.values[key])
+        })
+        .join(' · ')
+    : ''
   const textChanged =
     !!item.base &&
     !!item.other &&
-    rawText(item.base.values[descriptor.summaryField]) !==
-      rawText(item.other.values[descriptor.summaryField])
+    !structuredValueEqual(
+      item.base.values[descriptor.summaryField],
+      item.other.values[descriptor.summaryField],
+    )
   if (!item.base || !item.other)
     return {
       context,
-      summary: item.base
-        ? t('Только в рабочем файле', 'Working file only')
-        : t('Новая запись целиком', 'Entire new record'),
+      summary: [
+        listContext,
+        item.base
+          ? t('Только в рабочем файле', 'Working file only')
+          : t('Новая запись целиком', 'Entire new record'),
+      ]
+        .filter(Boolean)
+        .join(' · '),
       changedText: false,
     }
   const fields = editableFields(profile).filter(
@@ -235,20 +310,29 @@ export function structuredSideDisplay(
     const before = item.base!.values[field.key],
       after = item.other!.values[field.key]
     const flags =
-      isAscf(value) &&
-      isAscf(before) &&
-      isAscf(after) &&
-      (before.mode !== after.mode || before.terminated !== after.terminated)
-        ? `${modeLabel(value.mode)} · NUL: ${terminatorLabel(value.terminated, t)}`
+      isAscf(value) && isAscf(before) && isAscf(after)
+        ? [
+            before.mode !== after.mode ? modeLabel(value.mode) : '',
+            before.terminated !== after.terminated ? 'NUL: ' + terminatorLabel(value.terminated, t) : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')
         : ''
     if (field.key === descriptor.summaryField) return flags ? [flags] : []
+    if (contextFields?.includes(field.key)) return []
     const formatted = valueFor(value, field, t)
     if (formatted.swatch) swatch = { color: formatted.swatch, opacity: 1 }
     const full = formatted.text.replace(/\r?\n/g, ' ↵ ')
     const compact = full.length > 200 ? full.slice(0, 200) + '…' : full
-    return [`${short}: ${compact}${flags ? ' · ' + flags : ''}`]
+    const bits = isFloat32Value(value) ? ' (' + floatHex(value.bits) + ')' : ''
+    return [`${short}: ${compact}${bits}${flags ? ' · ' + flags : ''}`]
   })
-  return { context, summary: values.join(' · '), changedText: textChanged, swatch }
+  return {
+    context,
+    summary: [listContext, ...values].filter(Boolean).join(' · '),
+    changedText: textChanged,
+    swatch,
+  }
 }
 export function structuredTransfersTranslation(
   profile: StructuredProfileId,
@@ -257,6 +341,6 @@ export function structuredTransfersTranslation(
   return editableFields(profile).some(
     (f) =>
       groups.includes(groupFor(f)) &&
-      (f.kind === 'ascf' || f.kind === 'unicode' || f.kind === 'unicodeList'),
+      (f.kind === 'ascf' || f.kind === 'unicode' || f.kind === 'unicodeList' || f.kind === 'tupleList'),
   )
 }

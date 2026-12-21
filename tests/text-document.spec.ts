@@ -58,7 +58,7 @@ test('new text document from catalog exports client DAT and a reopenable TSV', a
   const value = 'Class\tкласс\nописание'
   await text(page).fill(value)
   const dat = await download(page, 'dat')
-  expect(dat.name).toBe('classinfo-ru-edited.dat')
+  expect(dat.name).toBe('classinfo-ru.dat')
   const decoded = await decodeGamekit413WithProfile(dat.bytes)
   expect(decoded.crcProfile).toBe('Lineage2Ver413')
   expect(readTextTable(decoded.payload, t)).toEqual([{ id: 1, text: value, mode: 'u', terminated: true }])

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   ArrowDown,
   ArrowLeft,
@@ -19,11 +19,24 @@ import type { AscfValue } from './binary.ts'
 import { latin, MAX_TEXT } from './model.ts'
 import {
   getStructuredProfile,
+  hasFixedStructuredRows,
+  structuredGroupLabels,
+  type StructuredGroup,
   type StructuredField,
   type StructuredProfileId,
 } from './structuredProfiles.ts'
 import {
   MAX_STRUCTURED_LIST,
+  MAX_STRUCTURED_INT_LIST,
+  floatFromBits,
+  floatToBits,
+  formatFloat32,
+  structuredKey,
+  structuredText,
+  structuredFieldText,
+  cloneStructuredValue,
+  initialStructuredValue,
+  type Float32Value,
   MAX_UNICODE_TEXT,
   type StructuredRow,
   type StructuredValue,
@@ -47,18 +60,15 @@ interface Props {
   back: () => void
 }
 
-type Tab = 'basic' | 'set' | 'enchant' | 'advanced'
+type Tab = Exclude<StructuredGroup, 'description' | 'coordinates'>
 function fieldTab(field: StructuredField): Tab {
-  if (field.group === 'set' || field.group === 'enchant') return field.group
-  return field.section === 'advanced' ? 'advanced' : 'basic'
+  return field.group === 'description' || field.group === 'coordinates' ? 'basic' : field.group
 }
 
 function textValue(value: StructuredValue | undefined): string {
-  if (value === undefined) return ''
-  if (Array.isArray(value)) return value.join(' · ')
-  if (typeof value === 'object') return value.text
-  return String(value)
+  return Array.isArray(value) ? value.map((v) => structuredText(v)).join(' · ') : structuredText(value)
 }
+
 function displayText(value: StructuredValue | undefined) {
   return textValue(value)
     .replace(/\0/g, '␀')
@@ -69,14 +79,30 @@ function StructuredDictionary({ profile, rows, id, reveal, modified, choose, add
   const descriptor = getStructuredProfile(profile)
   const t = useT()
   const lookup = (key: string) => descriptor.fields.find((f) => f.key === key)!
+  const columnLabel = (key: string) => t(...(lookup(key).columnLabel ?? lookup(key).label))
   const secondary = descriptor.secondaryField
+  const listKeys = descriptor.listKeyFields ?? descriptor.keyFields
+  const aliasKey = descriptor.keyFields.some((key) => descriptor.editableKeyFields?.includes(key))
+  const keyAsSummary =
+    listKeys.length === 1 &&
+    listKeys[0] === descriptor.summaryField &&
+    ['ascf', 'unicode'].includes(lookup(listKeys[0]).kind)
   const [query, setQuery] = useState('')
   const [changedOnly, setChangedOnly] = useState(false)
   const [descending, setDescending] = useState(false)
   const sorted = useMemo(() => {
+    const keys = [...new Set([...listKeys, ...descriptor.keyFields])]
     const compare = (a: StructuredRow, b: StructuredRow) => {
-      for (const key of descriptor.keyFields) {
-        const delta = Number(a.values[key]) - Number(b.values[key])
+      for (const key of keys) {
+        const va = a.values[key]
+        const vb = b.values[key]
+        let delta
+        if (typeof va === 'number' && typeof vb === 'number') delta = va - vb
+        else {
+          const x = textValue(va)
+          const y = textValue(vb)
+          delta = x < y ? -1 : x > y ? 1 : 0
+        }
         if (delta) return descending ? -delta : delta
       }
       return 0
@@ -85,25 +111,57 @@ function StructuredDictionary({ profile, rows, id, reveal, modified, choose, add
     // while typing; only sort a copy when the order actually differs.
     if (rows.every((row, i) => !i || compare(rows[i - 1], row) <= 0)) return rows
     return [...rows].sort(compare)
-  }, [rows, descriptor, descending])
+  }, [rows, descriptor, listKeys, descending])
   // Only a changed record needs its normalized search text rebuilt. This matters
   // for SkillName's 73k rows with long descriptions; search remains independent
   // of the current selection and works over the entire collection.
   const textIndex = useRef(new WeakMap<StructuredRow, string>())
   const items = useMemo(() => {
-    const search = query.trim().toLocaleLowerCase()
-    const compound = descriptor.keyFields.length > 1 && /^(\d+)\s*[:/ ]\s*(\d+)$/.exec(search)
-    const exactKey = compound && Number(compound[1]) + ':' + Number(compound[2])
+    const needle = query.trim().toLocaleLowerCase()
+    const search = aliasKey && needle.startsWith('/') ? needle.slice(1) : needle
+    const compound = listKeys.length > 1 && /^-?\d+(?:\s*[:/ ]\s*-?\d+)+$/.test(search)
+    const keyParts = compound
+      ? search.split(/\s*[:/]\s*|\s+/).map((part) => String(Number(part)))
+      : undefined
     if (!search && !changedOnly) return sorted
     return sorted.filter((row) => {
       if (changedOnly && !modified.has(row.id)) return false
       if (!search) return true
-      if (exactKey) return row.id === exactKey
-      if (row.id.includes(search)) return true
+      if (keyParts)
+        return (
+          keyParts.length <= listKeys.length &&
+          keyParts.every((part, i) => textValue(row.values[listKeys[i]]) === part)
+        )
+      if (
+        listKeys.some((key, index) => {
+          const value = row.values[key]
+          // A primary key supports prefix/substring searches. Related numeric
+          // identifiers (NPC ID, level, ordinal) should also be searchable, but
+          // exact matches avoid flooding results for common small integers.
+          return index > 0 && typeof value === 'number'
+            ? /^\d+$/.test(search) && value === Number(search)
+            : textValue(value).toLocaleLowerCase().includes(search)
+        })
+      )
+        return true
+      if (
+        secondary &&
+        typeof row.values[secondary] === 'number' &&
+        /^\d+$/.test(search) &&
+        row.values[secondary] === Number(search)
+      )
+        return true
+      if (!aliasKey && row.id.includes(search)) return true
       let text = textIndex.current.get(row)
       if (text === undefined) {
         text = descriptor.fields
-          .filter((f) => f.kind === 'ascf' || f.kind === 'unicode' || f.kind === 'unicodeList')
+          .filter(
+            (f) =>
+              f.kind === 'ascf' ||
+              f.kind === 'unicode' ||
+              f.kind === 'unicodeList' ||
+              f.kind === 'tupleList',
+          )
           .map((f) => textValue(row.values[f.key]))
           .join('\n')
           .toLocaleLowerCase()
@@ -111,7 +169,7 @@ function StructuredDictionary({ profile, rows, id, reveal, modified, choose, add
       }
       return text.includes(search)
     })
-  }, [sorted, changedOnly, modified, query, descriptor])
+  }, [sorted, changedOnly, modified, query, descriptor, listKeys, aliasKey, secondary])
 
   const list = useRef<HTMLDivElement>(null)
   const lastReveal = useRef(-1)
@@ -175,12 +233,20 @@ function StructuredDictionary({ profile, rows, id, reveal, modified, choose, add
   }
   const rowClass =
     'record structuredRecord' +
-    (descriptor.keyFields.length > 1 ? ' compoundKey' : '') +
+    (listKeys.length > 1 ? ' compoundKey' : '') +
+    (listKeys.length > 3 ? ' wideKey' : '') +
+    (keyAsSummary ? ' textKeySummary' : '') +
     (secondary ? ' hasSecondary' : '')
   return (
     <section
       className="panel dictionary structuredDictionary"
       aria-label={t('Список записей', 'Record list')}
+      style={
+        {
+          '--structured-extra-keys': Math.max(0, listKeys.length - 1),
+          '--structured-key-count': Math.max(1, listKeys.length),
+        } as CSSProperties
+      }
     >
       <div className="toolbar">
         <Query
@@ -204,37 +270,58 @@ function StructuredDictionary({ profile, rows, id, reveal, modified, choose, add
           <PencilLine />
           <span>{t('Изменённые', 'Modified')}</span>
         </button>
-        <button className="add outline" onClick={add} aria-label={t('Добавить', 'Add')}>
-          <Plus />
-          <span>{t('Добавить', 'Add')}</span>
-        </button>
+        {!hasFixedStructuredRows(profile) && (
+          <button className="add outline" onClick={add} aria-label={t('Добавить', 'Add')}>
+            <Plus />
+            <span>{t('Добавить', 'Add')}</span>
+          </button>
+        )}
       </div>
       <div className={rowClass + ' head'}>
         <button
           onClick={() => setDescending(!descending)}
           title={
-            descriptor.keyFields.length > 1
-              ? t('Сортировать по ID и уровню', 'Sort by ID and level')
-              : t('Сортировать по ID', 'Sort by ID')
+            descriptor.singleRecord
+              ? t('Документ', 'Document')
+              : listKeys.length > 1
+                ? t('Сортировать по полям', 'Sort by fields') +
+                  ': ' +
+                  listKeys.map((key) => t(...lookup(key).label)).join(', ')
+                : t('Сортировать по полю', 'Sort by field') +
+                  ': ' +
+                  (listKeys[0] ? t(...lookup(listKeys[0]).label) : '')
           }
         >
-          ID {descending ? <ArrowDown /> : <ArrowUp />}
-        </button>
-        {descriptor.keyFields.slice(1).map((key) => (
-          <span key={key} className="keyColumn">
-            {t(...lookup(key).label)}
-          </span>
-        ))}
-        <span className="structuredCell">
-          {t(...lookup(descriptor.summaryField).label)}
-          {filtered && (
+          {descriptor.singleRecord ? t('Документ', 'Document') : columnLabel(listKeys[0])}{' '}
+          {descending ? <ArrowDown /> : <ArrowUp />}
+          {keyAsSummary && filtered && (
             <small>
               {' '}
               · {items.length.toLocaleString()} / {rows.length.toLocaleString()}
             </small>
           )}
-        </span>
-        {secondary && <span className="structuredCell secondary">{t(...lookup(secondary).label)}</span>}
+        </button>
+        {listKeys.slice(1).map((key) => (
+          <span key={key} className="keyColumn" title={t(...lookup(key).label)}>
+            {columnLabel(key)}
+          </span>
+        ))}
+        {!keyAsSummary && (
+          <span className="structuredCell" title={t(...lookup(descriptor.summaryField).label)}>
+            {columnLabel(descriptor.summaryField)}
+            {filtered && (
+              <small>
+                {' '}
+                · {items.length.toLocaleString()} / {rows.length.toLocaleString()}
+              </small>
+            )}
+          </span>
+        )}
+        {secondary && (
+          <span className="structuredCell secondary" title={t(...lookup(secondary).label)}>
+            {columnLabel(secondary)}
+          </span>
+        )}
       </div>
       <div
         className="records"
@@ -269,8 +356,12 @@ function StructuredDictionary({ profile, rows, id, reveal, modified, choose, add
             style={{ transform: `translateY(${first * rowHeight}px)` }}
           >
             {items.slice(first, end).map((row, i) => {
-              const summary = displayText(row.values[descriptor.summaryField])
-              const sub = secondary ? displayText(row.values[secondary]) : ''
+              const summary = displayText(
+                structuredFieldText(lookup(descriptor.summaryField), row.values[descriptor.summaryField]),
+              )
+              const sub = secondary
+                ? displayText(structuredFieldText(lookup(secondary), row.values[secondary]))
+                : ''
               return (
                 <button
                   tabIndex={-1}
@@ -282,20 +373,30 @@ function StructuredDictionary({ profile, rows, id, reveal, modified, choose, add
                   key={row.id}
                   className={rowClass + ' row' + (modified.has(row.id) ? ' edited' : '')}
                   aria-selected={row.id === id}
-                  title={row.id + ' · ' + summary + (sub ? ' · ' + sub : '')}
+                  title={
+                    listKeys.map((key) => displayText(row.values[key])).join(' · ') +
+                    ' · ' +
+                    summary +
+                    (sub ? ' · ' + sub : '')
+                  }
                   onClick={() => {
                     list.current?.focus({ preventScroll: true })
                     choose(row.id)
                   }}
                 >
-                  {descriptor.keyFields.map((key, index) => (
+                  {descriptor.singleRecord && (
+                    <span className="keyColumn">{descriptor.id.toUpperCase()}</span>
+                  )}
+                  {listKeys.map((key, index) => (
                     <span className={'keyColumn' + (!index ? ' mono' : ' levelColumn')} key={key}>
-                      {Number(row.values[key])}
+                      {displayText(row.values[key])}
                     </span>
                   ))}
-                  <span className={'structuredCell' + (summary ? '' : ' quiet')}>
-                    {summary || t('Без текста', 'No text')}
-                  </span>
+                  {!keyAsSummary && (
+                    <span className={'structuredCell' + (summary ? '' : ' quiet')}>
+                      {summary || t('Без текста', 'No text')}
+                    </span>
+                  )}
                   {secondary && <span className="structuredCell secondary">{sub || '—'}</span>}
                 </button>
               )
@@ -448,35 +549,126 @@ function StructuredText({
   )
 }
 
+function AliasText({
+  label,
+  value,
+  validate,
+  commit,
+}: {
+  label: string
+  value: string
+  validate: (text: string) => string | undefined
+  commit: (text: string) => void
+}) {
+  const t = useT()
+  const [local, setLocal] = useState<{ base: string; text: string }>()
+  const draft = local?.base === value ? local.text : value
+  const changed = draft !== value
+  const error = changed ? validate(draft) : undefined
+  function apply() {
+    if (changed && !error) {
+      commit(draft)
+      setLocal(undefined)
+    }
+  }
+  return (
+    <div className="structuredTextField structuredAliasText">
+      <div className="structuredFieldHead">
+        <span>{label}</span>
+        <code>{t('Ключ записи', 'Record key')}</code>
+      </div>
+      <textarea
+        className="messageInput structuredTextValue"
+        aria-label={label}
+        aria-invalid={!!error}
+        spellCheck={false}
+        maxLength={MAX_TEXT}
+        value={draft}
+        rows={1}
+        onChange={(e) => setLocal({ base: value, text: e.target.value })}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            apply()
+          }
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            e.stopPropagation()
+            setLocal(undefined)
+          }
+        }}
+      />
+      <div className="structuredAliasActions">
+        {changed ? (
+          <>
+            <span className="structuredHint">{t('Имя ещё не применено', 'Name not applied yet')}</span>
+            <button type="button" className="outline" onClick={() => setLocal(undefined)}>
+              {t('Отмена', 'Cancel')}
+            </button>
+            <button type="button" className="primary" disabled={!!error} onClick={apply}>
+              {t('Применить имя', 'Apply name')}
+            </button>
+          </>
+        ) : (
+          <p className="structuredHint">
+            {t(
+              'Имя команды — ключ записи. Переименование применяется целиком; прежнее имя возвращается через отмену.',
+              'The command name identifies the record. A rename is applied as one edit; Undo restores the previous name.',
+            )}
+          </p>
+        )}
+      </div>
+      {error && (
+        <p className="structuredInvalid" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function ascfText(value: AscfValue, text: string): AscfValue {
+  return {
+    ...value,
+    text,
+    mode: value.mode === 'a' && !latin(text) ? 'u' : value.mode,
+    terminated: value.terminated || (!value.text && !!text) || text.endsWith('\0'),
+  }
+}
+
 function AscfField({
   label,
   value,
   multiline,
   update,
+  validateRename,
 }: {
   label: string
   value: AscfValue
   multiline: boolean
   update: (value: StructuredValue, separate?: boolean) => void
+  validateRename?: (text: string) => string | undefined
 }) {
   const t = useT()
   const modeName = value.mode === 'a' ? 'Latin-1' : 'UTF-16LE'
   return (
     <>
-      <StructuredText
-        label={label}
-        value={value.text}
-        max={MAX_TEXT}
-        multiline={multiline}
-        onChange={(text) =>
-          update({
-            ...value,
-            text,
-            mode: value.mode === 'a' && !latin(text) ? 'u' : value.mode,
-            terminated: value.terminated || (!value.text && !!text) || text.endsWith('\0'),
-          })
-        }
-      />
+      {validateRename ? (
+        <AliasText
+          label={label}
+          value={value.text}
+          validate={validateRename}
+          commit={(text) => update(ascfText(value, text), true)}
+        />
+      ) : (
+        <StructuredText
+          label={label}
+          value={value.text}
+          max={MAX_TEXT}
+          multiline={multiline}
+          onChange={(text) => update(ascfText(value, text))}
+        />
+      )}
       <details className="structuredCodec">
         <summary>
           <ChevronDown />
@@ -564,7 +756,7 @@ function IntegerField({
         aria-label={label}
         aria-invalid={!!(localActive && local.invalid)}
         type="text"
-        inputMode={hex ? 'text' : 'numeric'}
+        inputMode={hex || min < 0 ? 'text' : 'numeric'}
         maxLength={hex ? 2 : String(min < 0 ? min : max).length}
         value={localActive ? local.text : hex ? value.toString(16).padStart(2, '0').toUpperCase() : value}
         onBlur={() => setLocal(undefined)}
@@ -583,6 +775,110 @@ function IntegerField({
         </small>
       )}
     </label>
+  )
+}
+
+function floatHex(bits: number) {
+  return bits.toString(16).padStart(8, '0').toUpperCase()
+}
+
+function parseFloatDraft(text: string, kind: 'decimal' | 'hex', base: number): number | undefined {
+  const trimmed = text.trim()
+  if (kind === 'hex') {
+    if (!/^(?:0x)?[0-9a-f]{8}$/i.test(trimmed)) return undefined
+    return Number.parseInt(trimmed.replace(/^0x/i, ''), 16)
+  }
+  const normalized = trimmed.replace(',', '.')
+  if (/^NaN$/i.test(normalized)) {
+    // Decimal NaN cannot represent a payload. Re-entering NaN must not
+    // canonicalize the payload of an already stored NaN.
+    return Number.isNaN(floatFromBits(base)) ? base : floatToBits(Number.NaN)
+  }
+  if (/^[+-]?Infinity$/i.test(normalized))
+    return floatToBits(normalized.startsWith('-') ? -Infinity : Infinity)
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(normalized)) return undefined
+  const number = Number(normalized)
+  if (!Number.isFinite(number)) return undefined
+  const bits = floatToBits(number)
+  // Decimal overflow is invalid, rather than silently replaced by infinity.
+  return Number.isFinite(floatFromBits(bits)) ? bits : undefined
+}
+
+function FloatField({
+  label,
+  value,
+  update,
+}: {
+  label: string
+  value: Float32Value
+  update: (value: Float32Value, separate?: boolean) => void
+}) {
+  const t = useT()
+  const [local, setLocal] = useState<{ base: number; kind: 'decimal' | 'hex'; text: string }>()
+  const draft = local?.base === value.bits ? local : undefined
+  const bits = draft ? parseFloatDraft(draft.text, draft.kind, value.bits) : value.bits
+  const invalid = !!draft && bits === undefined
+  function commit(kind: 'decimal' | 'hex') {
+    if (draft?.kind !== kind) return
+    if (bits !== undefined && bits !== value.bits) update({ bits }, true)
+    setLocal(undefined)
+  }
+  function input(kind: 'decimal' | 'hex', inputLabel: string, original: string) {
+    return (
+      <input
+        className={kind === 'hex' ? 'structuredFloatHex' : 'structuredFloatDecimal'}
+        aria-label={inputLabel}
+        aria-invalid={!!(draft?.kind === kind && invalid)}
+        inputMode="text"
+        type="text"
+        spellCheck={false}
+        autoComplete="off"
+        value={draft?.kind === kind ? draft.text : original}
+        onChange={(e) => setLocal({ base: value.bits, kind, text: e.target.value })}
+        onBlur={() => {
+          // Invalid draft remains visible until Escape or blur. It never
+          // enters record history; valid edits commit once at their boundary.
+          if (draft?.kind === kind && invalid) setLocal(undefined)
+          else commit(kind)
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            if (!invalid) commit(kind)
+          }
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            e.stopPropagation()
+            setLocal(undefined)
+          }
+        }}
+      />
+    )
+  }
+  return (
+    <div className="structuredFloat">
+      <label className="field">
+        {label}
+        {input('decimal', label, formatFloat32(value))}
+      </label>
+      <label className="structuredFloatRaw">
+        <span>HEX</span>
+        {input('hex', label + ' · HEX', floatHex(value.bits))}
+      </label>
+      {invalid && (
+        <p className="structuredInvalid" role="alert">
+          {draft?.kind === 'hex'
+            ? t('Нужно 8 HEX-цифр.', 'Use 8 HEX digits.')
+            : t('Неверное значение FLOAT32.', 'Invalid FLOAT32 value.')}
+        </p>
+      )}
+      {!invalid && draft && bits !== undefined && bits !== value.bits && (
+        <p className="structuredHint structuredFloatPreview">
+          {t('Будет записано:', 'Stored on apply:')} <code>{formatFloat32({ bits })}</code> ·{' '}
+          <code>{floatHex(bits)}</code>
+        </p>
+      )}
+    </div>
   )
 }
 
@@ -675,62 +971,72 @@ function BytesField({
 }
 
 const ARRAY_WINDOW = 24
-function UnicodeList({
+function StructuredArray<T extends StructuredValue>({
   label,
   values,
   update,
+  initial,
+  max,
+  renderEntry,
+  hint,
+  fixed = false,
 }: {
   label: string
-  values: string[]
-  update: (values: string[], separate?: boolean) => void
+  values: T[]
+  update: (values: T[], separate?: boolean) => void
+  initial: T
+  max: number
+  renderEntry: (label: string, value: T, update: (value: T) => void) => ReactNode
+  hint?: string
+  fixed?: boolean
 }) {
   const t = useT()
   const [offset, setOffset] = useState(0)
   const start = Math.min(offset, Math.floor(Math.max(0, values.length - 1) / ARRAY_WINDOW) * ARRAY_WINDOW)
   return (
-    <div className="structuredArray">
+    <div className={'structuredArray' + (fixed ? ' fixedArray' : '')} data-count={values.length}>
       <div className="structuredArrayHead">
         <span>
           {label} <small>{values.length}</small>
         </span>
-        <button
-          className="outline"
-          type="button"
-          disabled={values.length >= MAX_STRUCTURED_LIST}
-          onClick={() => {
-            setOffset(Math.floor(values.length / ARRAY_WINDOW) * ARRAY_WINDOW)
-            update([...values, ''], true)
-          }}
-        >
-          <Plus /> {t('Элемент', 'Entry')}
-        </button>
+        {!fixed && (
+          <button
+            className="outline"
+            type="button"
+            disabled={values.length >= max}
+            onClick={() => {
+              setOffset(Math.floor(values.length / ARRAY_WINDOW) * ARRAY_WINDOW)
+              update([...values, cloneStructuredValue(initial) as T], true)
+            }}
+          >
+            <Plus /> {t('Элемент', 'Entry')}
+          </button>
+        )}
       </div>
+      {hint && <p className="structuredHint">{hint}</p>}
       {values.length === 0 && <p className="structuredHint">{t('Нет элементов.', 'No entries.')}</p>}
       <div className="structuredArrayItems">
         {values.slice(start, start + ARRAY_WINDOW).map((value, i) => {
           const index = start + i
           return (
-            <div className="structuredArrayRow" key={index}>
-              <StructuredText
-                label={t('Элемент ', 'Entry ') + (index + 1)}
-                value={value}
-                max={MAX_UNICODE_TEXT}
-                multiline={false}
-                badge="UTF-16LE"
-                onChange={(next) => update(values.map((v, n) => (n === index ? next : v)))}
-              />
-              <HintButton
-                label={t('Удалить элемент ', 'Remove entry ') + (index + 1)}
-                className="dangerIcon"
-                onClick={() =>
-                  update(
-                    values.filter((_, n) => n !== index),
-                    true,
-                  )
-                }
-              >
-                <Trash2 />
-              </HintButton>
+            <div className="structuredArrayRow" data-entry-index={index} key={index}>
+              {renderEntry(t('Элемент ', 'Entry ') + (index + 1), value, (next) =>
+                update(values.map((v, n) => (n === index ? next : v))),
+              )}
+              {!fixed && (
+                <HintButton
+                  label={t('Удалить элемент ', 'Remove entry ') + (index + 1)}
+                  className="dangerIcon"
+                  onClick={() =>
+                    update(
+                      values.filter((_, n) => n !== index),
+                      true,
+                    )
+                  }
+                >
+                  <Trash2 />
+                </HintButton>
+              )}
             </div>
           )
         })}
@@ -764,10 +1070,12 @@ function FieldControl({
   field,
   value,
   update,
+  validateRename,
 }: {
   field: StructuredField
   value: StructuredValue
   update: (value: StructuredValue, separate?: boolean) => void
+  validateRename?: (text: string) => string | undefined
 }) {
   const t = useT()
   const label = t(...field.label)
@@ -775,7 +1083,15 @@ function FieldControl({
   let content
   switch (field.kind) {
     case 'ascf':
-      content = <AscfField label={label} value={value as AscfValue} multiline={multiline} update={update} />
+      content = (
+        <AscfField
+          label={label}
+          value={value as AscfValue}
+          multiline={multiline}
+          update={update}
+          validateRename={validateRename}
+        />
+      )
       break
     case 'unicode':
       content = (
@@ -793,10 +1109,127 @@ function FieldControl({
       content = <RgbField label={label} value={value as number[]} update={update} />
       break
     case 'bytes':
-      content = <BytesField label={label} value={value as number[]} update={update} />
+      content =
+        field.length! > 32 ? (
+          <StructuredArray
+            label={label}
+            values={value as number[]}
+            update={update}
+            initial={0}
+            fixed
+            max={field.length!}
+            hint={t('Фиксированные байты (0–255).', 'Fixed bytes (0–255).')}
+            renderEntry={(entryLabel, entry, edit) => (
+              <IntegerField label={entryLabel} value={entry} min={0} max={255} update={edit} />
+            )}
+          />
+        ) : (
+          <BytesField label={label} value={value as number[]} update={update} />
+        )
       break
     case 'unicodeList':
-      content = <UnicodeList label={label} values={value as string[]} update={update} />
+      content = (
+        <StructuredArray
+          label={label}
+          values={value as string[]}
+          update={update}
+          initial=""
+          fixed={field.length !== undefined}
+          max={field.count === 'byte' ? 255 : MAX_STRUCTURED_LIST}
+          hint={
+            field.length !== undefined
+              ? t('Фиксированная длина: ', 'Fixed length: ') + field.length
+              : undefined
+          }
+          renderEntry={(entryLabel, entry, edit) => (
+            <StructuredText
+              label={entryLabel}
+              value={entry}
+              max={MAX_UNICODE_TEXT}
+              multiline={false}
+              badge="UTF-16LE"
+              onChange={edit}
+            />
+          )}
+        />
+      )
+      break
+    case 'intList':
+    case 'uintList':
+    case 'byteList':
+    case 'floatList': {
+      const fixed = field.length !== undefined
+      const encoding =
+        field.kind === 'intList'
+          ? 'INT32'
+          : field.kind === 'floatList'
+            ? 'FLOAT32'
+            : field.kind === 'byteList'
+              ? 'BYTE'
+              : 'UINT32'
+      content = (
+        <StructuredArray
+          label={label}
+          values={value as number[]}
+          update={update}
+          initial={0}
+          fixed={fixed}
+          max={field.count === 'byte' ? 255 : MAX_STRUCTURED_INT_LIST}
+          hint={
+            encoding +
+            ' · ' +
+            (fixed
+              ? t('фиксированная длина: ', 'fixed length: ') + field.length
+              : t('количество записывается автоматически.', 'count is written automatically.'))
+          }
+          renderEntry={(entryLabel, entry, edit) =>
+            field.kind === 'floatList' ? (
+              <FloatField label={entryLabel} value={{ bits: entry }} update={(next) => edit(next.bits)} />
+            ) : (
+              <IntegerField
+                label={entryLabel}
+                value={entry}
+                min={field.kind === 'intList' ? -2147483648 : 0}
+                max={field.kind === 'intList' ? 2147483647 : field.kind === 'byteList' ? 255 : 4294967295}
+                update={edit}
+              />
+            )
+          }
+        />
+      )
+      break
+    }
+    case 'tupleList':
+      content = (
+        <StructuredArray
+          label={label}
+          values={value as StructuredValue[][]}
+          update={update}
+          initial={field.items!.map(initialStructuredValue)}
+          fixed={field.length !== undefined}
+          max={field.count === 'byte' ? 255 : MAX_STRUCTURED_LIST}
+          hint={t(
+            'Поля каждой записи; счётчик сохраняется автоматически.',
+            'Typed entry fields; count is stored automatically.',
+          )}
+          renderEntry={(entryLabel, entry, edit) => (
+            <fieldset className="structuredTuple">
+              <legend>{entryLabel}</legend>
+              {field.items!.map((member, index) => (
+                <FieldControl
+                  key={member.key}
+                  field={member}
+                  value={entry[index]}
+                  update={(next) => edit(entry.map((v, i) => (i === index ? next : v)))}
+                />
+              ))}
+            </fieldset>
+          )}
+        />
+      )
+      break
+    case 'float':
+      content = <FloatField label={label} value={value as Float32Value} update={update} />
       break
     case 'byte':
     case 'uint':
@@ -821,6 +1254,7 @@ function FieldControl({
 
 function StructuredInspector({
   profile,
+  rows,
   row,
   modified,
   original,
@@ -833,25 +1267,82 @@ function StructuredInspector({
   const t = useT()
   const descriptor = getStructuredProfile(profile)
   const [tab, setTab] = useState<Tab>('basic')
-  const mainFields = descriptor.fields.filter((f) => !descriptor.keyFields.includes(f.key))
-  const tabs: { key: Tab; label: string }[] = [
-    { key: 'basic', label: t('Основное', 'General') },
-    { key: 'set', label: t('Комплект', 'Set') },
-    { key: 'enchant', label: t('Заточка', 'Enchant bonus') },
-    { key: 'advanced', label: t('Параметры', 'Parameters') },
-  ]
+  const listKeys = descriptor.listKeyFields ?? descriptor.keyFields
+  const editableKey = (key: string) => !!descriptor.editableKeyFields?.includes(key)
+  const mainFields = descriptor.fields.filter(
+    (f) => !descriptor.keyFields.includes(f.key) || editableKey(f.key),
+  )
+  const tag = descriptor.singleRecord
+    ? descriptor.id.toUpperCase()
+    : descriptor.editableKeyFields?.length
+      ? '#' +
+        displayText(row.values[listKeys[0]]) +
+        ' · ' +
+        descriptor.keyFields.map((key) => displayText(row.values[key])).join(' · ')
+      : descriptor.keyFields.length === 1 &&
+          descriptor.fields.find((f) => f.key === descriptor.keyFields[0])?.kind === 'unicode'
+        ? displayText(row.values[descriptor.keyFields[0]])
+        : '#' + row.id
+  const tabs: { key: Tab; label: string }[] = (Object.keys(structuredGroupLabels) as StructuredGroup[])
+    .filter((key): key is Tab => key !== 'description' && key !== 'coordinates')
+    .map((key) => ({ key, label: t(...structuredGroupLabels[key]) }))
   const visibleTabs = tabs.filter(({ key }) => mainFields.some((f) => fieldTab(f) === key))
   const activeTab = visibleTabs.some((b) => b.key === tab) ? tab : visibleTabs[0]?.key
   const fields = mainFields.filter((f) => fieldTab(f) === activeTab)
   const changed = modified.has(row.id)
+  function renderField(field: StructuredField) {
+    return (
+      <FieldControl
+        key={row.id + ':' + field.key}
+        field={field}
+        value={row.values[field.key]}
+        update={(value, separate) => update({ [field.key]: value }, separate)}
+        validateRename={
+          editableKey(field.key)
+            ? (text) => {
+                try {
+                  const next = structuredKey(profile, {
+                    ...row.values,
+                    [field.key]: ascfText(row.values[field.key] as AscfValue, text),
+                  })
+                  if (next !== row.id && rows.some((item) => item.id === next))
+                    return t('Это имя команды уже используется.', 'This command name is already in use.')
+                } catch {
+                  return t(
+                    'Введите непустое имя без пробелов и управляющих символов.',
+                    'Enter a nonempty name without whitespace or control characters.',
+                  )
+                }
+              }
+            : undefined
+        }
+      />
+    )
+  }
+  // Coordinates and counted categories are declared by the schema. Group
+  // adjacent controls together without assigning a separate editor to a DAT.
+  const groups = fields.reduce<StructuredField[][]>((result, field) => {
+    const grouped = field.group === 'coordinates' || field.group === 'categories'
+    const last = result.at(-1)
+    if (grouped && last?.[0].group === field.group) last.push(field)
+    else result.push([field])
+    return result
+  }, [])
   return (
-    <section className="panel inspector structuredInspector" aria-label={t('Редактирование', 'Editing')}>
+    <section
+      className={
+        'panel inspector structuredInspector' + (descriptor.singleRecord ? ' singleRecordInspector' : '')
+      }
+      aria-label={t('Редактирование', 'Editing')}
+    >
       <div className="panelHead">
         <HintButton className="back" label={t('К списку', 'Back to list')} onClick={back}>
           <ArrowLeft />
         </HintButton>
-        <h2>{t('Запись', 'Record')}</h2>
-        <span className="tag idTag">#{row.id}</span>
+        <h2>{descriptor.singleRecord ? t('Документ', 'Document') : t('Запись', 'Record')}</h2>
+        <span className="tag idTag" title={tag}>
+          {tag}
+        </span>
         {changed && <span className="structuredEdited">{t('Изменено', 'Modified')}</span>}
         <div className="spacer" />
         <HintButton
@@ -861,20 +1352,38 @@ function StructuredInspector({
         >
           <RotateCcw />
         </HintButton>
-        <HintButton label={t('Дублировать', 'Duplicate')} onClick={duplicate}>
-          <Copy />
-        </HintButton>
-        <HintButton className="dangerIcon" label={t('Удалить', 'Delete')} onClick={remove}>
-          <Trash2 />
-        </HintButton>
+        {!hasFixedStructuredRows(profile) && (
+          <>
+            <HintButton label={t('Дублировать', 'Duplicate')} onClick={duplicate}>
+              <Copy />
+            </HintButton>
+            <HintButton className="dangerIcon" label={t('Удалить', 'Delete')} onClick={remove}>
+              <Trash2 />
+            </HintButton>
+          </>
+        )}
       </div>
       <div className="structuredIdentity">
-        <span>{t(...descriptor.label)}</span>
+        <span>
+          {t(...descriptor.label)}
+          {descriptor.fields.some((f) => f.virtual) && (
+            <small className="structuredOrdinalHint">
+              {t('Порядковый ключ · не хранится в DAT', 'Ordinal key · not stored in DAT')}
+            </small>
+          )}
+        </span>
         <div className="structuredIdentityKeys">
-          {descriptor.keyFields.map((key) => (
-            <span key={key} title={t('Ключ записи не меняется', 'Record key is fixed')}>
+          {listKeys.map((key) => (
+            <span
+              key={key}
+              title={
+                descriptor.keyFields.includes(key) && !editableKey(key)
+                  ? t('Ключ записи не меняется', 'Record key is fixed')
+                  : undefined
+              }
+            >
               <small>{t(...descriptor.fields.find((f) => f.key === key)!.label)}</small>
-              <b>{Number(row.values[key])}</b>
+              <b>{displayText(row.values[key])}</b>
             </span>
           ))}
         </div>
@@ -911,14 +1420,22 @@ function StructuredInspector({
               )}
             </p>
           )}
-          {fields.map((field) => (
-            <FieldControl
-              key={row.id + ':' + field.key}
-              field={field}
-              value={row.values[field.key]}
-              update={(value, separate) => update({ [field.key]: value }, separate)}
-            />
-          ))}
+          {groups.map((entries) => {
+            const first = entries[0]
+            if (first.group !== 'coordinates' && first.group !== 'categories') return renderField(first)
+            return (
+              <fieldset
+                key={row.id + ':' + first.key}
+                className={
+                  'structuredFieldGroup ' +
+                  (first.group === 'coordinates' ? 'structuredCoordinates' : 'structuredCategories')
+                }
+              >
+                <legend>{t(...first.groupLabel)}</legend>
+                {entries.map(renderField)}
+              </fieldset>
+            )
+          })}
         </div>
       </div>
     </section>

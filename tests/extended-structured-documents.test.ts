@@ -25,9 +25,9 @@ const fixtures = [
   ['symbolname', 13, 'Lineage2Ver413'],
 ] as const
 
-test('registry exposes exactly 30 EN/RU originals including all six new schema pairs', () => {
-  assert.equal(originalNames.length, 30)
-  assert.equal(new Set(originalNames).size, 30)
+test('registry includes all six additional EN/RU schema pairs in the supported catalog', () => {
+  assert.equal(originalNames.length, 70)
+  assert.equal(new Set(originalNames).size, 70)
   for (const [profile, , crc] of fixtures) {
     for (const lang of ['e', 'ru']) {
       const name = profile + '-' + lang + '.dat'

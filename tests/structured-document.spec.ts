@@ -46,7 +46,7 @@ test('create and duplicate skills by ID + level, export all formats and choose a
   await dialog.getByRole('button', { name: 'Добавить', exact: true }).click()
   await nameInput(page).fill('Второй уровень')
   const dat = await download(page, 'dat')
-  expect(dat.name).toBe('skillname-ru-edited.dat')
+  expect(dat.name).toBe('skillname-ru.dat')
   const decoded = await decodeGamekit413WithProfile(dat.bytes)
   expect(decoded.crcProfile).toBe('GamekitData413')
   const rows = readStructuredTable(decoded.payload, 'skillname', t)

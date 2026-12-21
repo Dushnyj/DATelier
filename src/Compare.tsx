@@ -11,7 +11,12 @@ import {
 import { allSets, color, diff, merge, type Row, type SetName, type Translate } from './model.ts'
 import type { DocumentFile } from './files.ts'
 import { CompareDetails, SharedCompareDetails } from './CompareDetails.tsx'
-import type { RecordDifference, Identified, RecordKey } from './recordComparison.ts'
+import {
+  displayRecordKey,
+  type RecordDifference,
+  type Identified,
+  type RecordKey,
+} from './recordComparison.ts'
 import type { TextRow } from './textTable.ts'
 import { getTextProfile, type TextProfileId } from './profiles.ts'
 import {
@@ -84,7 +89,8 @@ type ComparisonAdapter<R extends Identified, D extends NamedDocument<R>, G exten
   tableLabel: (t: Translate) => string
   changeLabel?: (item: RecordDifference<R, G>, group: G, t: Translate) => string
   transfersTranslation: (groups: G[]) => boolean
-  keyKind?: 'structured' | 'compound'
+  keyKind?: 'structured' | 'compound' | 'wideCompound' | 'alias' | 'singleton' | 'textKey' | 'position'
+  singletonLabel?: string
   transferNote?: (groups: G[], t: Translate) => string | undefined
 }
 
@@ -92,6 +98,9 @@ type DetailsSelection<K extends RecordKey, G extends string> = { id: K; group?: 
 type Viewport = { top: number; height: number; rowHeight: number }
 const defaultRowHeight = 24
 const overscan = 10
+const isAliasKey = (key: RecordKey) => typeof key === 'string' && key.startsWith('@')
+const keyDescription = (key: RecordKey, t: Translate) =>
+  isAliasKey(key) ? t('команда', 'command') + ' ' + displayRecordKey(key) : '#' + displayRecordKey(key)
 
 function CompareSide<R extends Identified, G extends string>({
   item,
@@ -99,14 +108,17 @@ function CompareSide<R extends Identified, G extends string>({
   display,
   onClick,
   t,
+  recordTitle,
 }: {
   item: RecordDifference<R, G>
   side: 'base' | 'other'
   display?: SideDisplay
   onClick: () => void
   t: Translate
+  recordTitle?: string
 }) {
   const sideName = side === 'base' ? t('Рабочий файл', 'Working file') : t('Источник', 'Source')
+  const recordName = recordTitle ?? keyDescription(item.id, t)
   if (!display) {
     return (
       <button
@@ -114,7 +126,7 @@ function CompareSide<R extends Identified, G extends string>({
         className="compare-side compare-side-missing"
         data-side={side}
         onClick={onClick}
-        aria-label={`${sideName} · #${item.id} · ${t('Нет записи', 'No record')}`}
+        aria-label={`${sideName} · ${recordName} · ${t('Нет записи', 'No record')}`}
       >
         <span>{t('Нет записи', 'No record')}</span>
       </button>
@@ -127,7 +139,7 @@ function CompareSide<R extends Identified, G extends string>({
       className="compare-side"
       data-side={side}
       data-chat-changed={!!changedText}
-      aria-label={`${sideName} · #${item.id} · ${context}${summary ? ' · ' + summary : ''}`}
+      aria-label={`${sideName} · ${recordName} · ${context}${summary ? ' · ' + summary : ''}`}
       title={`${context}${summary ? '\n' + summary : ''}`}
       onClick={onClick}
     >
@@ -226,13 +238,21 @@ function structuredComparison(
   profile: StructuredProfileId,
 ): ComparisonAdapter<StructuredRow, StructuredCompareDocument, StructuredSetName> {
   const groups = structuredGroups(profile)
+  const descriptor = getStructuredProfile(profile)
+  const alias = profile === 'commandname'
+  const textKey =
+    !alias &&
+    descriptor.keyFields.some((key) =>
+      ['ascf', 'unicode'].includes(descriptor.fields.find((f) => f.key === key)!.kind),
+    )
+  const ordinal = descriptor.fields.some((f) => f.virtual)
   return {
     groups,
     labels: (t) => structuredComparisonLabels(profile, t),
     compatible: (base, donor) => base.profile === donor.profile,
     diff: (rows, donor, active) => diffStructured(rows, donor, active, profile),
     merge: (rows, differences) => mergeStructured(rows, differences, profile),
-    searchFields: structuredSearchFields,
+    searchFields: (row) => structuredSearchFields(row, profile),
     sideDisplay: (item, side, _base, t) => structuredSideDisplay(item, side, profile, t),
     details(item, base, donor, initialGroup, close, t) {
       return (
@@ -243,6 +263,13 @@ function structuredComparison(
           groups={groups}
           labels={structuredComparisonLabels(profile, t)}
           fields={presentStructuredDifferences(item, profile, t)}
+          recordTitle={
+            descriptor.singleRecord
+              ? descriptor.id.toUpperCase()
+              : textKey
+                ? displayRecordKey(item.id)
+                : undefined
+          }
           initialGroup={initialGroup}
           close={close}
         />
@@ -250,14 +277,47 @@ function structuredComparison(
     },
     tableLabel: (t) => t('Сравнение записей', 'Record comparison'),
     transfersTranslation: (active) => structuredTransfersTranslation(profile, active),
-    keyKind: getStructuredProfile(profile).keyFields.length > 1 ? 'compound' : 'structured',
-    transferNote: (active, t) =>
-      active.includes('set') || active.includes('enchant')
-        ? t(
-            'Поля комплекта и бонусы заточки переносятся целыми группами вместе со связанными счётчиками.',
-            'Set fields and enchant bonuses are transferred as complete groups with their related counters.',
-          )
-        : undefined,
+    singletonLabel: descriptor.singleRecord ? descriptor.id.toUpperCase() : undefined,
+    keyKind: descriptor.singleRecord
+      ? 'singleton'
+      : alias
+        ? 'alias'
+        : textKey
+          ? 'textKey'
+          : descriptor.keyFields.length > 1
+            ? profile === 'skillname' || profile === 'skillgrp'
+              ? 'compound'
+              : 'wideCompound'
+            : ordinal
+              ? 'position'
+              : 'structured',
+    transferNote: (active, t) => {
+      if (ordinal)
+        return t(
+          'Сопоставление учитывает позиции или порядковые вхождения в исходном DAT. При добавлении или удалении записи номер вхождения вычисляется заново по порядку в рабочем файле.',
+          'Records are matched by physical positions or occurrences. Adding or removing an entry derives its occurrence from the working file order.',
+        )
+      if (alias)
+        return t(
+          'Команды сопоставляются по точному имени. Переименованная команда считается новой; прежняя не удаляется автоматически.',
+          'Commands are matched by the exact alias. A renamed command is a new record; the previous alias is not removed automatically.',
+        )
+      if (active.includes('set') || active.includes('enchant'))
+        return t(
+          'Поля комплекта и бонусы заточки переносятся целыми группами вместе со связанными счётчиками.',
+          'Set fields and enchant bonuses are transferred as complete groups with their related counters.',
+        )
+      if (active.includes('coordinates'))
+        return t(
+          'Координаты X, Y и Z переносятся вместе, сохраняя исходные биты FLOAT32.',
+          'X, Y and Z coordinates are transferred together, preserving their FLOAT32 bits.',
+        )
+      if (active.includes('categories'))
+        return t(
+          'Категория и список дополнительных категорий переносятся вместе.',
+          'The category and additional category list are transferred together.',
+        )
+    },
   }
 }
 
@@ -344,7 +404,7 @@ function CompareWorkspace<R extends Identified, D extends NamedDocument<R>, G ex
         ? differences
         : differences.filter((d) =>
             [
-              d.id,
+              displayRecordKey(d.id),
               ...(d.base ? adapter.searchFields(d.base) : []),
               ...(d.other ? adapter.searchFields(d.other) : []),
             ]
@@ -437,15 +497,30 @@ function CompareWorkspace<R extends Identified, D extends NamedDocument<R>, G ex
           <ArrowLeftRight />
           <h2>{t('Выберите источник сравнения', 'Choose a comparison source')}</h2>
           <p>
-            {adapter.keyKind === 'compound'
+            {adapter.keyKind === 'alias'
               ? t(
-                  'Записи сопоставляются по ID и уровню умения. Из источника можно перенести выбранные поля в рабочий файл.',
-                  'Records are matched by skill ID and level. Copy the selected fields from the source into the working file.',
+                  'Записи сопоставляются по точному имени команды. Несколько команд могут иметь один ID. Выборочно переносите поля из источника в рабочий файл.',
+                  'Records are matched by the exact command alias. Multiple aliases may share an ID. Copy selected source fields to the working file.',
                 )
-              : t(
-                  'Записи сопоставляются по ID. Из источника можно выборочно перенести отличающиеся поля в рабочий файл.',
-                  'Records are matched by ID. Copy the selected differing fields from the source into the working file.',
-                )}
+              : adapter.keyKind === 'singleton'
+                ? t(
+                    'Сравнивается текст одного документа и его служебные поля.',
+                    'Compare the single document and its service fields.',
+                  )
+                : adapter.keyKind === 'wideCompound' || adapter.keyKind === 'textKey'
+                  ? t(
+                      'Записи сопоставляются по полному составному ключу. Переносятся только поля выбранной записи.',
+                      'Records are matched by the full composite key. Only selected record fields are transferred.',
+                    )
+                  : adapter.keyKind === 'compound'
+                    ? t(
+                        'Записи сопоставляются по ID и уровню умения. Из источника можно перенести выбранные поля в рабочий файл.',
+                        'Records are matched by skill ID and level. Copy the selected fields from the source into the working file.',
+                      )
+                    : t(
+                        'Записи сопоставляются по ID. Из источника можно выборочно перенести отличающиеся поля в рабочий файл.',
+                        'Records are matched by ID. Copy the selected differing fields from the source into the working file.',
+                      )}
           </p>
           {inputDonor && !donor && (
             <p className="warning">
@@ -554,7 +629,17 @@ function CompareWorkspace<R extends Identified, D extends NamedDocument<R>, G ex
               />
             </div>
             <span className="compare-id-column" role="columnheader">
-              {adapter.keyKind === 'compound' ? t('ID : Уровень', 'ID : Level') : 'ID'}
+              {adapter.keyKind === 'alias'
+                ? t('Команда', 'Command')
+                : adapter.keyKind === 'singleton'
+                  ? t('Документ', 'Document')
+                  : adapter.keyKind === 'wideCompound' || adapter.keyKind === 'textKey'
+                    ? t('Ключ записи', 'Record key')
+                    : adapter.keyKind === 'compound'
+                      ? t('ID : Уровень', 'ID : Level')
+                      : adapter.keyKind === 'position'
+                        ? t('Позиция', 'Position')
+                        : 'ID'}
             </span>
             <div className="compare-file-head compare-target" role="columnheader">
               <span className="compare-role-label">
@@ -610,7 +695,15 @@ function CompareWorkspace<R extends Identified, D extends NamedDocument<R>, G ex
                       <input
                         type="checkbox"
                         checked={selected.has(d.id)}
-                        aria-label={'ID ' + d.id}
+                        aria-label={
+                          adapter.keyKind === 'singleton'
+                            ? adapter.singletonLabel
+                            : adapter.keyKind === 'textKey'
+                              ? displayRecordKey(d.id)
+                              : isAliasKey(d.id)
+                                ? t('Команда', 'Command') + ' ' + displayRecordKey(d.id)
+                                : 'ID ' + d.id
+                        }
                         onChange={() => toggle(d.id)}
                         disabled={!d.other || busy}
                       />
@@ -620,10 +713,10 @@ function CompareWorkspace<R extends Identified, D extends NamedDocument<R>, G ex
                         type="button"
                         className="mono"
                         onClick={() => detail(d)}
-                        aria-label={`${t('Различия', 'Differences')} · #${d.id}`}
-                        title={`${t('Различия', 'Differences')} · #${d.id}`}
+                        aria-label={`${t('Различия', 'Differences')} · ${adapter.singletonLabel ?? keyDescription(d.id, t)}`}
+                        title={`${t('Различия', 'Differences')} · ${adapter.singletonLabel ?? keyDescription(d.id, t)}`}
                       >
-                        {d.id}
+                        {adapter.singletonLabel ?? displayRecordKey(d.id)}
                       </button>
                     </div>
                     <div className="compare-side-column" role="cell">
@@ -632,6 +725,10 @@ function CompareWorkspace<R extends Identified, D extends NamedDocument<R>, G ex
                         side="base"
                         display={d.base ? adapter.sideDisplay(d, 'base', base, t) : undefined}
                         t={t}
+                        recordTitle={
+                          adapter.singletonLabel ??
+                          (adapter.keyKind === 'textKey' ? displayRecordKey(d.id) : undefined)
+                        }
                         onClick={() => detail(d)}
                       />
                     </div>
@@ -642,6 +739,10 @@ function CompareWorkspace<R extends Identified, D extends NamedDocument<R>, G ex
                         side="other"
                         display={d.other ? adapter.sideDisplay(d, 'other', base, t) : undefined}
                         t={t}
+                        recordTitle={
+                          adapter.singletonLabel ??
+                          (adapter.keyKind === 'textKey' ? displayRecordKey(d.id) : undefined)
+                        }
                         onClick={() => detail(d)}
                       />
                     </div>
@@ -662,8 +763,8 @@ function CompareWorkspace<R extends Identified, D extends NamedDocument<R>, G ex
                             key={k}
                             className={`compare-chip compare-chip-${k}`}
                             type="button"
-                            aria-label={`${adapter.changeLabel?.(d, k, t) ?? labels[k]} · #${d.id}`}
-                            title={`${adapter.changeLabel?.(d, k, t) ?? labels[k]} · #${d.id}`}
+                            aria-label={`${adapter.changeLabel?.(d, k, t) ?? labels[k]} · ${adapter.singletonLabel ?? keyDescription(d.id, t)}`}
+                            title={`${adapter.changeLabel?.(d, k, t) ?? labels[k]} · ${adapter.singletonLabel ?? keyDescription(d.id, t)}`}
                             onClick={() => detail(d, k)}
                           >
                             {adapter.changeLabel?.(d, k, t) ?? labels[k]}

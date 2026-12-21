@@ -7,6 +7,16 @@ export const safePackageSize = 1 + safePackage.length + 1
 
 export type AscfValue = { text: string; mode: Mode; terminated: boolean }
 
+// Packed High Five counters: six magnitude bits in byte 0 (0x40 continues),
+// then seven per byte (0x80 continues). Byte 0's 0x80 is a flag used by ASCF
+// for UTF-16LE, and denotes a negative value for a signed compact index.
+export function packedCountSize(n: number) {
+  if (!Number.isInteger(n) || n < 0 || n > 0x7fffffff) throw Error('Packed count range')
+  let size = 1
+  for (let rest = Math.floor(n / 64); rest; rest = Math.floor(rest / 128)) size++
+  return size
+}
+
 export class BinaryReader {
   readonly view: DataView
   pos = 0
@@ -45,11 +55,33 @@ export class BinaryReader {
     return decoded
   }
 
+  private packedMagnitude(first: number, max: number, canonical: boolean) {
+    let n = first & 63
+    if (n > max) throw Error('Packed count limit')
+    if (!(first & 64)) return n
+    for (let i = 0, weight = 64; i < 4; i++, weight *= 128) {
+      const next = this.u8()
+      const magnitude = next & 127
+      n += magnitude * weight
+      if (n > max) throw Error('Packed count limit')
+      if (!(next & 128)) {
+        if (canonical && !magnitude) throw Error('Noncanonical packed count')
+        return n
+      }
+    }
+    throw Error('Packed count overflow')
+  }
+
+  packedCount(max: number, canonical = true) {
+    const first = this.u8()
+    if (first & 128) throw Error('Negative packed count')
+    return this.packedMagnitude(first, max, canonical)
+  }
+
   ascf(canonical = false): AscfValue {
     const h = this.u8()
     const wide = !!(h & 128)
-    const size = (h & 63) + (h & 64 ? this.u8() * 64 : 0)
-    if (canonical && h & 64 && size < 64) throw Error('ASCF length')
+    const size = this.packedMagnitude(h, MAX_TEXT + 1, canonical)
     const length = size * (wide ? 2 : 1)
     if (length > this.view.byteLength - this.pos) throw Error('ASCF bounds')
     const bytes = new Uint8Array(this.view.buffer, this.view.byteOffset + this.pos, length)
@@ -101,12 +133,23 @@ export class BinaryWriter {
     }
   }
 
+  private packedMagnitude(n: number, flag: number) {
+    packedCountSize(n) // validates before writing any bytes
+    this.byte(flag | (n > 63 ? 64 : 0) | (n & 63))
+    for (let rest = Math.floor(n / 64); rest; rest = Math.floor(rest / 128)) {
+      this.byte((rest > 127 ? 128 : 0) | (rest & 127))
+    }
+  }
+
+  packedCount(n: number) {
+    this.packedMagnitude(n, 0)
+  }
+
   ascf({ text, mode, terminated }: AscfValue) {
     if (text.length > MAX_TEXT) throw Error('ASCF length')
     const n = text.length + Number(terminated)
     const wide = mode === 'u'
-    this.byte((wide ? 128 : 0) | (n > 63 ? 64 : 0) | (n & 63))
-    if (n > 63) this.byte(n >>> 6)
+    this.packedMagnitude(n, wide ? 128 : 0)
     for (let i = 0; i < n; i++) {
       const c = i < text.length ? text.charCodeAt(i) : 0
       this.byte(c)

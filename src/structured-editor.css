@@ -3,13 +3,26 @@
   grid-template-columns: 90px minmax(0, 1fr);
 }
 .structuredDictionary .structuredRecord.compoundKey {
-  grid-template-columns: 90px 80px minmax(0, 1fr);
+  grid-template-columns: 90px repeat(var(--structured-extra-keys, 1), 80px) minmax(0, 1fr);
 }
 .structuredDictionary .structuredRecord.hasSecondary {
   grid-template-columns: 90px minmax(0, 1fr) minmax(100px, 42%);
 }
 .structuredDictionary .structuredRecord.compoundKey.hasSecondary {
-  grid-template-columns: 90px 80px minmax(0, 1fr) minmax(100px, 42%);
+  grid-template-columns: 90px repeat(var(--structured-extra-keys, 1), 80px) minmax(0, 1fr) minmax(
+      100px,
+      42%
+    );
+}
+.structuredDictionary .structuredRecord.compoundKey.wideKey.hasSecondary {
+  grid-template-columns: repeat(var(--structured-key-count), minmax(36px, 52px)) minmax(0, 1fr) minmax(
+      80px,
+      25%
+    );
+}
+.singleRecordInspector [data-field='eula'] .structuredTextValue.multiline {
+  min-height: clamp(240px, 54dvh, 620px);
+  max-height: 75dvh;
 }
 .structuredDictionary .structuredRecord > span {
   display: block;
@@ -72,13 +85,16 @@
   display: flex;
   gap: 6px;
   align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
 }
 .structuredIdentityKeys > span {
   display: inline-flex;
   align-items: center;
   min-width: 0;
+  max-width: 100%;
   gap: 5px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line, #373946);
   border-radius: 4px;
   background: var(--raised);
   padding: 3px 7px;
@@ -91,6 +107,8 @@
   font-size: 12px;
   font-weight: 550;
   color: var(--fg);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .structuredEdited {
   color: var(--warn);
@@ -124,6 +142,12 @@
 .structuredField.rgb,
 .structuredField.bytes,
 .structuredField.unicodeList,
+.structuredField.intList,
+.structuredField.uintList,
+.structuredField.byteList,
+.structuredField.floatList,
+.structuredField.tupleList,
+.structuredFieldGroup,
 .structuredAdvancedHint {
   grid-column: 1 / -1;
 }
@@ -208,7 +232,7 @@
 /* ASCF technical representation is available per field, without cluttering text. */
 .structuredCodec {
   margin-top: 5px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line, #373946);
   border-radius: 4px;
   background: #181823;
 }
@@ -379,7 +403,7 @@
 }
 .structuredArray {
   padding: 9px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line, #373946);
   background: #181923;
   border-radius: 6px;
 }
@@ -402,8 +426,12 @@
   align-items: end;
   gap: 5px;
 }
-.structuredArrayRow > .structuredTextField {
+.structuredArrayRow > .structuredTextField,
+.structuredArrayRow > .structuredInteger,
+.structuredArrayRow > .structuredFloat,
+.structuredArrayRow > .structuredTuple {
   flex: 1 1 auto;
+  min-width: 0;
 }
 .structuredArrayRow > .icon {
   flex: 0 0 30px;
@@ -420,6 +448,85 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* FLOAT32 stores its exact IEC 60559 bits; the two inputs edit one value,
+   rather than separate decimal/HEX parameters. */
+.structuredInspector .idTag {
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.structuredFieldGroup {
+  border: 1px solid var(--line, #373946);
+  background: #181923;
+  border-radius: 6px;
+  padding: 8px 10px 11px;
+  min-width: 0;
+  display: grid;
+  align-items: start;
+  gap: 9px;
+}
+.structuredFieldGroup legend {
+  margin-left: 3px;
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.structuredCoordinates {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.structuredCategories {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.structuredFloat {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+.structuredFloat input {
+  min-width: 0;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.structuredFloatRaw {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.structuredFloatRaw .structuredFloatHex {
+  height: 27px;
+  padding-inline: 5px;
+  font:
+    11px ui-monospace,
+    monospace;
+  color: var(--soft);
+}
+.structuredFloatPreview {
+  overflow-wrap: anywhere;
+}
+.structuredAliasText .structuredFieldHead code {
+  color: var(--accent);
+  font-size: 10px;
+}
+.structuredAliasActions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  min-height: 23px;
+}
+.structuredAliasActions .structuredHint {
+  margin-inline-end: auto;
+}
+.structuredAliasActions button {
+  font-size: 11px;
+  padding-inline: 8px;
+  height: 27px;
+}
 @media (max-width: 680px) {
   .structuredDictionary .structuredRecord,
   .structuredDictionary .structuredRecord.hasSecondary {
@@ -427,7 +534,10 @@
   }
   .structuredDictionary .structuredRecord.compoundKey,
   .structuredDictionary .structuredRecord.compoundKey.hasSecondary {
-    grid-template-columns: 79px 75px minmax(0, 1fr);
+    grid-template-columns: 79px repeat(var(--structured-extra-keys, 1), 75px) minmax(0, 1fr);
+  }
+  .structuredDictionary .structuredRecord.compoundKey.wideKey.hasSecondary {
+    grid-template-columns: repeat(var(--structured-key-count), minmax(32px, 42px)) minmax(0, 1fr);
   }
   .structuredDictionary .structuredRecord .secondary {
     display: none;
@@ -444,5 +554,60 @@
   }
   .structuredFields {
     gap: 10px;
+  }
+  .structuredFieldGroup {
+    gap: 7px;
+    padding-inline: 7px;
+  }
+  .structuredCoordinates .structuredFloat .field {
+    font-size: 12px;
+  }
+}
+
+.structuredTuple {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  padding: 8px;
+  border: 1px solid var(--line, #373946);
+  border-radius: 6px;
+  min-width: 0;
+}
+.structuredTuple legend {
+  padding-inline: 5px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.structuredTuple .structuredField {
+  grid-column: auto;
+}
+.structuredTuple .structuredField.ascf,
+.structuredTuple .structuredField.unicode {
+  grid-column: 1 / -1;
+}
+.structuredOrdinalHint {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: normal;
+}
+
+.structuredDictionary .structuredRecord.textKeySummary {
+  grid-template-columns: minmax(0, 1fr);
+}
+.structuredDictionary .structuredRecord.textKeySummary.hasSecondary {
+  grid-template-columns: minmax(0, 1fr) minmax(100px, 42%);
+}
+.structuredDictionary .structuredRecord.textKeySummary .keyColumn {
+  text-align: left;
+  padding-inline: 8px;
+}
+.structuredDictionary .structuredRecord.textKeySummary > button:first-child {
+  justify-content: flex-start;
+  padding-inline: 8px;
+}
+@media (max-width: 680px) {
+  .structuredDictionary .structuredRecord.textKeySummary.hasSecondary {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

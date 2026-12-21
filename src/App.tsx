@@ -43,10 +43,13 @@ import {
   isStructuredDocument,
   type EditableDocument,
 } from './documents.ts'
-import { indexRecords, recordChanges } from './recordComparison.ts'
+import { displayRecordKey, indexRecords, recordChanges } from './recordComparison.ts'
+import { patchStructuredRecord } from './structuredEditing.ts'
+import { hasFixedStructuredRows } from './structuredProfiles.ts'
 import { profileForFilename, profileLabel, type ProfileId } from './profiles.ts'
 import {
   validateStructuredRow,
+  normalizeStructuredOrdinals,
   validateStructuredRows,
   sameStructured,
   type StructuredRow,
@@ -285,6 +288,7 @@ export default function App() {
   }
   function addStructured(r: StructuredRow) {
     if (!structuredDoc) return
+    if (hasFixedStructuredRows(structuredDoc.profile)) return close()
     if (structuredRows.length >= MAX_ROWS)
       return problem(t('Достигнут лимит записей.', 'Record limit reached.'))
     try {
@@ -295,28 +299,32 @@ export default function App() {
     }
     if (structuredCurrent.has(r.id))
       return problem(t('Такая запись уже существует.', 'This record already exists.'))
-    dispatchStructured({ type: 'edit', rows: [...structuredRows, r], id: r.id })
+    const next = normalizeStructuredOrdinals(structuredDoc.profile, [...structuredRows, r])
+    dispatchStructured({ type: 'edit', rows: next, id: next.at(-1)!.id })
     showRow()
     close()
   }
   function updateStructured(patch: Partial<StructuredRow['values']>, separateEdit = false) {
     if (!structuredRow || !structuredDoc) return
-    const values = { ...structuredRow.values, ...patch } as StructuredRow['values']
-    const next = { ...structuredRow, values }
-    if (sameStructured(structuredRow, next)) return
+    let next: StructuredRow
     try {
-      validateStructuredRow(next, structuredDoc.profile, t)
+      next = patchStructuredRecord(structuredDoc.profile, structuredRow, patch, structuredCurrent, t)
     } catch (e) {
       problem((e as Error).message)
       return
     }
+    if (next === structuredRow) return
+    const renamed = next.id !== structuredRow.id
     dispatchStructured({
       type: 'edit',
-      rows: structuredRows.map((r) => (r.id === next.id ? next : r)),
+      rows: structuredRows.map((r) => (r.id === structuredRow.id ? next : r)),
       id: next.id,
-      group: separateEdit ? '' : next.id + ':' + Object.keys(patch)[0],
+      group: separateEdit || renamed ? '' : next.id + ':' + Object.keys(patch)[0],
       time: Date.now(),
     })
+    // An alias rename can leave the current filter. Reveal the new identity
+    // without modifying the physical row position or unrelated records.
+    if (renamed) setReveal((v) => v + 1)
   }
   function updateText(patch: Partial<Omit<TextRow, 'id'>>, separateEdit = false) {
     if (!textRow) return
@@ -348,8 +356,10 @@ export default function App() {
   }
   function remove() {
     if (structuredSession) {
+      if (structuredDoc && hasFixedStructuredRows(structuredDoc.profile)) return close()
       const index = structuredRows.findIndex((r) => r.id === structuredId)
-      const rest = structuredRows.filter((r) => r.id !== structuredId)
+      const remaining = structuredRows.filter((r) => r.id !== structuredId)
+      const rest = structuredDoc ? normalizeStructuredOrdinals(structuredDoc.profile, remaining) : remaining
       dispatchStructured({
         type: 'edit',
         rows: rest,
@@ -400,7 +410,11 @@ export default function App() {
       problem((e as Error).message)
       return false
     }
-    dispatchStructured({ type: 'edit', rows: next, id: key })
+    dispatchStructured({
+      type: 'edit',
+      rows: next,
+      id: next.some((r) => r.id === key) ? key : (next.at(-1)?.id ?? null),
+    })
     setToast(t('Перенесено: ', 'Transferred: ') + n)
     return true
   }
@@ -976,7 +990,7 @@ export default function App() {
                   ? t('Удалить запись', 'Delete record')
                   : t('Удалить сообщение', 'Delete message')) +
                 ' #' +
-                (structuredSession ? structuredId : id) +
+                (structuredSession && structuredId !== null ? displayRecordKey(structuredId) : id) +
                 '?'
               : t('Закрыть документ?', 'Close document?')
           }

@@ -1,6 +1,6 @@
 // sysstring, npcstring, classinfo and instantzonedata use the same High Five
 // counted UINT/ASCF record structure, independently of the DAT container.
-import { BinaryReader, BinaryWriter, safePackageSize, type AscfValue } from './binary.ts'
+import { BinaryReader, BinaryWriter, packedCountSize, safePackageSize, type AscfValue } from './binary.ts'
 import { latin, MAX_BYTES, MAX_ROWS, MAX_TEXT, u32, type Mode, type Translate } from './model.ts'
 
 export type TextRow = { id: number } & AscfValue
@@ -38,7 +38,7 @@ export function validateTextRows(rows: readonly TextRow[], t: Translate): void {
       fail(t('Кодировка ASCF', 'ASCF encoding'))
     if (typeof row.terminated !== 'boolean') fail(t('Нулевой терминатор', 'null terminator'))
     const size = row.text.length + Number(row.terminated)
-    bytes += 4 + (size >= 64 ? 2 : 1) + size * (row.mode === 'u' ? 2 : 1)
+    bytes += 4 + packedCountSize(size) + size * (row.mode === 'u' ? 2 : 1)
     if (bytes > MAX_BYTES) throw Error(t('Размер файла превышает 32 МБ.', 'File exceeds 32 MB.'))
   }
 }

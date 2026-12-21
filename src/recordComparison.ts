@@ -8,17 +8,48 @@ export type RecordDifference<R extends Identified, G extends string> = {
   changes: G[]
 }
 
-/** Canonical UINT32 and UINT32:UINT32 keys are ordered by numeric components,
- * without unsafe packing into a single integer or lexicographic sorting. */
+/** Display the exact external alias, not its URI-escaped internal identity. */
+export function displayRecordKey(key: RecordKey): string {
+  const text = String(key)
+  if (typeof key === 'string' && key.startsWith('@')) {
+    try {
+      return decodeURIComponent(key.slice(1))
+    } catch {
+      // Invalid keys do not belong in validated documents; keep a readable
+      // fallback so this presentation helper is safe with arbitrary input.
+      return text
+    }
+  }
+  return text
+}
+
+function numericParts(key: RecordKey): number[] | undefined {
+  const text = String(key)
+  if (!/^(?:0|-?[1-9]\d*)(?::(?:0|-?[1-9]\d*))*$/.test(text)) return
+  const parts = text.split(':').map(Number)
+  return parts.every((n) => Number.isInteger(n) && n >= -2147483648 && n <= 0xffffffff) ? parts : undefined
+}
+
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+/** Numeric keys are compared by UINT32 components, and text identities by
+ * their decoded text. Never compare a nonnumeric token via Number/NaN or pack
+ * several UINT32 components into an unsafe JS number. */
 export function compareKeys(a: RecordKey, b: RecordKey): number {
   if (typeof a === 'number' && typeof b === 'number') return a - b
-  const left = String(a).split(':'),
-    right = String(b).split(':')
-  for (let i = 0; i < Math.min(left.length, right.length); i++) {
-    const n = Number(left[i]) - Number(right[i])
-    if (n) return n
+  const left = numericParts(a),
+    right = numericParts(b)
+  if (left && right) {
+    for (let i = 0; i < Math.min(left.length, right.length); i++) {
+      const n = left[i] - right[i]
+      if (n) return n
+    }
+    return left.length - right.length || compareText(String(a), String(b))
   }
-  return left.length - right.length || String(a).localeCompare(String(b))
+  if (left || right) return left ? -1 : 1
+  return compareText(displayRecordKey(a), displayRecordKey(b)) || compareText(String(a), String(b))
 }
 
 export function indexRecords<R extends Identified>(rows: readonly R[]): Map<R['id'], R> {

@@ -14,7 +14,7 @@ import {
   structuredProfiles,
   type StructuredProfileId,
 } from './structuredProfiles.ts'
-import { readStructuredTable, type StructuredRow } from './structuredTable.ts'
+import { createStructuredRow, readStructuredTable, type StructuredRow } from './structuredTable.ts'
 import {
   MAX_STRUCTURED_PROJECT_BYTES,
   makeStructuredFile,
@@ -63,14 +63,13 @@ export function compatible(a: EditableDocument, b: EditableDocument) {
 }
 export function createDocument(name: string, profile: ProfileId): EditableDocument {
   const base = { name: filename(name, 'dat'), format: 'dat' as const, container: 'GamekitData413' as const }
-  if (isStructuredProfile(profile))
-    return {
-      ...base,
-      kind: 'structured',
-      profile,
-      crcProfile: getStructuredProfile(profile).crcProfile,
-      rows: [],
-    }
+  if (isStructuredProfile(profile)) {
+    const schema = getStructuredProfile(profile)
+    const rows: StructuredRow[] = []
+    const count = schema.singleRecord ? 1 : (schema.recordCount ?? schema.fixedRows ?? 0)
+    for (let i = 0; i < count; i++) rows.push(createStructuredRow(profile, [], undefined, rows))
+    return { ...base, kind: 'structured', profile, crcProfile: schema.crcProfile, rows }
+  }
   return profile === 'systemmsg'
     ? { ...base, layout: 'Interlude', rows: [] }
     : { ...base, kind: 'text', profile, crcProfile: getTextProfile(profile).crcProfile, rows: [] }
@@ -229,6 +228,14 @@ function binaryCandidates(payload: Uint8Array, t: Translate): ProfileId[] {
   }
   return candidates
 }
+// An empty counted DAT cannot be a singleton document such as EULA.
+const countedProfiles = profileIds.filter(
+  (id) =>
+    !isStructuredProfile(id) ||
+    (!getStructuredProfile(id).singleRecord &&
+      getStructuredProfile(id).recordCount === undefined &&
+      getStructuredProfile(id).fixedRows === undefined),
+)
 export async function parseDocument(
   name: string,
   data: Uint8Array,
@@ -282,7 +289,7 @@ export async function parseDocument(
       if (!candidates.length) throw originalError
       throw new ProfileRequiredError(candidates, t)
     }
-    if (!system.rows.length) throw new ProfileRequiredError(profileIds, t)
+    if (!system.rows.length) throw new ProfileRequiredError(countedProfiles, t)
     return { name, ...system, format: 'dat', container: 'GamekitData413', crcProfile, original: data }
   }
   let system
@@ -294,7 +301,7 @@ export async function parseDocument(
       if (!candidates.length) throw originalError
       throw new ProfileRequiredError(candidates, t)
     }
-    // All four text families have identical binary structures. A renamed file can
+    // Text families have identical binary structures. A renamed file can
     // be validated, but its identity must come from an explicit user choice.
     const candidates = Object.values(textProfiles).filter(
       (p) =>
@@ -314,13 +321,13 @@ export async function parseDocument(
     )
   }
   if (system.format === 'dat' && !system.rows.length) {
-    // All supported schemas have the same empty record table.
+    // Counted schemas have the same empty record table.
     try {
       readTextTable(data, t)
     } catch {
       return system
     }
-    throw new ProfileRequiredError(profileIds, t)
+    throw new ProfileRequiredError(countedProfiles, t)
   }
   return system
 }

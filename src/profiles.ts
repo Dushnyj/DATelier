@@ -12,7 +12,7 @@ type TextProfileDescriptor = {
   id: string
   label: Label
   recordLabel: Label
-  field: 'name' | 'string'
+  field: 'name' | 'string' | 'text'
   crcProfile: GamekitCrcProfile
 }
 export const textProfiles = {
@@ -44,6 +44,13 @@ export const textProfiles = {
     field: 'name',
     crcProfile: 'Lineage2Ver413',
   },
+  obscene: {
+    id: 'obscene',
+    label: ['Фильтр лексики', 'Language filter'],
+    recordLabel: ['Слово или фраза', 'Word or phrase'],
+    field: 'text',
+    crcProfile: 'Lineage2Ver413',
+  },
 } as const satisfies Record<string, TextProfileDescriptor>
 export type TextProfileId = keyof typeof textProfiles
 export type ProfileId = 'systemmsg' | TextProfileId | StructuredProfileId
@@ -59,9 +66,23 @@ export function isTextProfile(id: unknown): id is TextProfileId {
 }
 export const getTextProfile = (id: TextProfileId): TextProfile => textProfiles[id]
 export function profileForFilename(name: string): ProfileId | undefined {
-  const match = /^([a-z0-9]+)-(?:e|ru)(?:-[^.]*)?\.(?:dat|txt|tsv|json)$/i.exec(name)
+  const normalized = name.toLowerCase()
+  const match = /^([a-z0-9_]+)-(?:e|ru)(?:-[^.]*)?\.(?:dat|txt|tsv|json)$/i.exec(name)
   const id = match?.[1].toLowerCase()
-  return id === 'systemmsg' || isTextProfile(id) || isStructuredProfile(id) ? id : undefined
+  if (id === 'systemmsg' || isTextProfile(id)) return id
+  if (isStructuredProfile(id) && !getStructuredProfile(id).filename) return id
+  // Unlocalized files have literal basenames (including Recipe-c.dat).
+  // Accept the same basename with an edited suffix or alternate project extension.
+  for (const candidate of Object.keys(structuredProfiles) as StructuredProfileId[]) {
+    const filename = getStructuredProfile(candidate).filename
+    if (!filename) continue
+    const stem = filename.toLowerCase().replace(/\.dat$/, '')
+    const ext = /\.(?:dat|txt|tsv|json)$/.exec(normalized)
+    if (!ext) continue
+    const base = normalized.slice(0, -ext[0].length)
+    if (base === stem || base.startsWith(stem + '-')) return candidate
+  }
+  return undefined
 }
 export const profileLabel = (id: ProfileId, t: Translate) =>
   id === 'systemmsg'
@@ -69,4 +90,7 @@ export const profileLabel = (id: ProfileId, t: Translate) =>
     : isTextProfile(id)
       ? t(...getTextProfile(id).label)
       : t(...getStructuredProfile(id).label)
-export const originalNames = profileIds.flatMap((id) => [id + '-e.dat', id + '-ru.dat'])
+export const originalNames = profileIds.flatMap((id) => {
+  const filename = isStructuredProfile(id) ? getStructuredProfile(id).filename : undefined
+  return filename ? [filename.toLowerCase()] : [id + '-e.dat', id + '-ru.dat']
+})

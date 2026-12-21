@@ -45,7 +45,11 @@ function textValue(value: string, t: Translate, showWhitespace: boolean): Compar
   return { text: value }
 }
 
-export function presentTextDifferences(item: TextDifference, t: Translate, field: 'name' | 'string') {
+export function presentTextDifferences(
+  item: TextDifference,
+  t: Translate,
+  field: 'name' | 'string' | 'text',
+) {
   const missing = !item.base || !item.other
   const a = item.base?.text,
     b = item.other?.text
