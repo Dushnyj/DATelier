@@ -34,9 +34,9 @@ const fixtures = [
   ['commandname', 174, 'Lineage2Ver413'],
 ] as const
 
-test('registry exposes exactly 70 supported originals and correct CRC defaults for new profiles', () => {
-  assert.equal(originalNames.length, 70)
-  assert.equal(new Set(originalNames).size, 70)
+test('registry exposes exactly 78 supported originals and correct CRC defaults for new profiles', () => {
+  assert.equal(originalNames.length, 78)
+  assert.equal(new Set(originalNames).size, 78)
   for (const [profile, , crc] of fixtures)
     for (const lang of ['e', 'ru']) {
       const name = profile + '-' + lang + '.dat'

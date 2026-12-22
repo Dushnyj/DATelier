@@ -1,13 +1,14 @@
 import { MAX_BYTES, MAX_ROWS, u32, type Format, type Translate } from './model.ts'
 import { readPlain } from './plain.ts'
-import { filename, makeFile, parseFile, type DocumentFile } from './files.ts'
+import { filename, makeFile, parseFile, systemTsvPrefix, type DocumentFile } from './files.ts'
+import { type GamekitCrcProfile, type ProgressListener } from './gamekit413.ts'
 import {
-  decodeGamekit413WithProfile,
-  encodeGamekit413,
-  isGamekit413,
-  type GamekitCrcProfile,
-  type ProgressListener,
-} from './gamekit413.ts'
+  detectDatContainer,
+  decodeDatContainer,
+  encodeDatContainer,
+  validContainer,
+  type DatContainer,
+} from './datContainer.ts'
 import {
   getStructuredProfile,
   isStructuredProfile,
@@ -42,7 +43,7 @@ export type TextDocumentFile = {
   profile: TextProfileId
   rows: TextRow[]
   format: Format
-  container?: 'GamekitData413'
+  container?: DatContainer
   crcProfile?: GamekitCrcProfile
   original?: Uint8Array
 }
@@ -68,7 +69,15 @@ export function createDocument(name: string, profile: ProfileId): EditableDocume
     const rows: StructuredRow[] = []
     const count = schema.singleRecord ? 1 : (schema.recordCount ?? schema.fixedRows ?? 0)
     for (let i = 0; i < count; i++) rows.push(createStructuredRow(profile, [], undefined, rows))
-    return { ...base, kind: 'structured', profile, crcProfile: schema.crcProfile, rows }
+    const container = schema.defaultContainer ?? base.container
+    return {
+      ...base,
+      kind: 'structured',
+      profile,
+      container,
+      crcProfile: container === 'GamekitData413' ? schema.crcProfile : undefined,
+      rows,
+    }
   }
   return profile === 'systemmsg'
     ? { ...base, layout: 'Interlude', rows: [] }
@@ -110,10 +119,7 @@ function parseTextProject(name: string, data: unknown, t: Translate): TextDocume
     datelier !== 1 ||
     !isTextProfile(profile) ||
     !Array.isArray(rows) ||
-    (container !== undefined && container !== 'GamekitData413') ||
-    (crcProfile !== undefined &&
-      (container !== 'GamekitData413' ||
-        (crcProfile !== 'GamekitData413' && crcProfile !== 'Lineage2Ver413'))) ||
+    !validContainer(container, crcProfile) ||
     rows.some(
       (r) =>
         !r ||
@@ -150,16 +156,34 @@ function readCell(value: string) {
   }
   return { text, mode: prefix[0] as TextRow['mode'], terminated }
 }
+const textTsvPrefix = '#DATelier\ttext\t'
 function parseTextTsv(
   name: string,
   data: Uint8Array,
-  profile: TextProfileId,
+  profile: TextProfileId | undefined,
   t: Translate,
 ): TextDocumentFile {
-  const definition = getTextProfile(profile)
   const lines = readText(data, t)
     .replace(/(?:\r?\n)+$/, '')
     .split(/\r?\n/)
+  const hasMetadata = lines[0]?.startsWith(textTsvPrefix)
+  let container: DatContainer = 'GamekitData413'
+  if (hasMetadata) {
+    const [signature, kind, candidate, physical, crc, ...extra] = (lines.shift() ?? '').split('\t')
+    if (
+      signature !== '#DATelier' ||
+      kind !== 'text' ||
+      !isTextProfile(candidate) ||
+      physical !== 'Lineage2Ver413' ||
+      crc !== '-' ||
+      extra.length
+    )
+      throw projectError(t)
+    profile = candidate
+    container = physical
+  }
+  if (!profile) throw projectError(t)
+  const definition = getTextProfile(profile)
   if (lines.shift() !== 'id\t' + definition.field || lines.length > MAX_ROWS)
     throw Error(t('Ожидается заголовок таблицы: ', 'Expected table header: ') + 'id · ' + definition.field)
   const rows = lines.map((line, i) => {
@@ -168,7 +192,7 @@ function parseTextTsv(
       if (cells.length !== 2 || !/^\d+$/.test(cells[0]) || !u32(Number(cells[0]))) throw Error('ID')
       return { id: Number(cells[0]), ...readCell(cells[1]) }
     } catch {
-      throw Error(t('Некорректная запись, строка ', 'Invalid record, line ') + (i + 2))
+      throw Error(t('Некорректная запись, строка ', 'Invalid record, line ') + (i + (hasMetadata ? 3 : 2)))
     }
   })
   validateTextRows(rows, t)
@@ -178,8 +202,8 @@ function parseTextTsv(
     name,
     rows,
     format: 'txt',
-    container: 'GamekitData413',
-    crcProfile: definition.crcProfile,
+    container,
+    crcProfile: container === 'GamekitData413' ? definition.crcProfile : undefined,
   }
 }
 export class ProfileRequiredError extends Error {
@@ -195,15 +219,15 @@ async function parseTextDat(
   profile: TextProfileId,
   t: Translate,
 ): Promise<TextDocumentFile> {
-  if (isGamekit413(data)) {
-    const { payload, crcProfile } = await decodeGamekit413WithProfile(data)
+  if (detectDatContainer(data)) {
+    const { payload, container, crcProfile } = await decodeDatContainer(data)
     return {
       kind: 'text',
       name,
       profile,
       rows: readTextTable(payload, t),
       format: 'dat',
-      container: 'GamekitData413',
+      container,
       crcProfile,
       original: data,
     }
@@ -265,9 +289,11 @@ export async function parseDocument(
   }
   if (start.startsWith(structuredTsvPrefix)) return parseStructuredTsv(name, readText(data, t), t)
   if (data.length > MAX_BYTES) throw tooLarge(t)
+  if (start.startsWith(textTsvPrefix)) return parseTextTsv(name, data, undefined, t)
+  if (start.startsWith(systemTsvPrefix)) return parseFile(name, data, t)
   const inferred = profileForFilename(name)
   const profile = inferred ?? context
-  const encrypted = isGamekit413(data)
+  const encrypted = detectDatContainer(data)
   const table = !encrypted && (/\.(txt|tsv)$/i.test(name) || start.startsWith('id\t'))
   if (isStructuredProfile(profile)) {
     if (table)
@@ -280,17 +306,17 @@ export async function parseDocument(
   // Resolve a renamed encrypted file from one verified, decrypted payload.
   // Never try the RSA/zlib decoder twice just to detect the record shape.
   if (encrypted) {
-    const { payload, crcProfile } = await decodeGamekit413WithProfile(data)
+    const { payload, container, crcProfile } = await decodeDatContainer(data)
     let system
     try {
-      system = readPlain(payload, t, 'Interlude')
+      system = readPlain(payload, t, container === 'GamekitData413' ? 'Interlude' : undefined)
     } catch (originalError) {
       const candidates = binaryCandidates(payload, t)
       if (!candidates.length) throw originalError
       throw new ProfileRequiredError(candidates, t)
     }
     if (!system.rows.length) throw new ProfileRequiredError(countedProfiles, t)
-    return { name, ...system, format: 'dat', container: 'GamekitData413', crcProfile, original: data }
+    return { name, ...system, format: 'dat', container, crcProfile, original: data }
   }
   let system
   try {
@@ -344,6 +370,7 @@ export async function makeTextFile(
   onProgress?: ProgressListener,
 ) {
   validateTextRows(rows, t)
+  if (!validContainer(doc.container, doc.crcProfile)) throw projectError(t)
   let bytes: Uint8Array
   if (format === 'json') {
     bytes = utf8.encode(
@@ -356,6 +383,9 @@ export async function makeTextFile(
   } else if (format === 'txt') {
     bytes = utf8.encode(
       [
+        ...(doc.container === 'Lineage2Ver413'
+          ? [textTsvPrefix + doc.profile + '\tLineage2Ver413\t-']
+          : []),
         'id\t' + getTextProfile(doc.profile).field,
         ...rows.map((r) => r.id + '\t' + r.mode + ',' + escapeCell(r.text) + (r.terminated ? '\\0' : '')),
       ].join('\n') + '\n',
@@ -365,10 +395,13 @@ export async function makeTextFile(
   } else {
     bytes = writeTextTable(rows, t)
     if (bytes.length > MAX_BYTES) throw tooLarge(t)
-    if (doc.container === 'GamekitData413')
-      bytes = await encodeGamekit413(
+    if (doc.container)
+      bytes = await encodeDatContainer(
         bytes,
-        doc.crcProfile ?? getTextProfile(doc.profile).crcProfile,
+        doc.container,
+        doc.container === 'GamekitData413'
+          ? (doc.crcProfile ?? getTextProfile(doc.profile).crcProfile)
+          : undefined,
         onProgress,
       )
   }

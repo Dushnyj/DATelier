@@ -10,7 +10,7 @@ if (!index.length || new Set(index.map((f) => f.name.toLowerCase())).size !== in
   throw Error('Missing or ambiguous file index.')
 for (const row of index) {
   if (
-    row.tag !== 'GamekitData413' ||
+    !['GamekitData413', 'Lineage2Ver413'].includes(row.tag) ||
     !/^[a-z0-9._-]+\.dat$/i.test(row.name) ||
     !/^[a-f0-9]{64}$/.test(row.sha256)
   )

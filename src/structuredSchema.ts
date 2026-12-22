@@ -3,7 +3,7 @@ import type { AscfValue } from './binary.ts'
 
 // A decimal JS number alone cannot preserve NaN payloads or -0 through JSON.
 export type Float32Value = { bits: number }
-export type StructuredValue = number | string | AscfValue | Float32Value | StructuredValue[]
+export type StructuredValue = number | string | AscfValue | Float32Value | StructuredValue[] | null
 type Label = readonly [string, string]
 export type StructuredGroup =
   | 'basic'
@@ -21,6 +21,14 @@ export type StructuredGroup =
   | 'voice'
   | 'geometry'
   | 'appearance'
+  | 'objectives'
+  | 'requirements'
+  | 'humanModels'
+  | 'elfModels'
+  | 'dwarfModels'
+  | 'orcModels'
+  | 'kamaelModels'
+  | 'npcModels'
   | 'advanced'
 export const structuredGroupLabels: Record<StructuredGroup, Label> = {
   basic: ['Основное', 'General'],
@@ -38,6 +46,14 @@ export const structuredGroupLabels: Record<StructuredGroup, Label> = {
   voice: ['Голоса', 'Voice'],
   geometry: ['Геометрия', 'Geometry'],
   appearance: ['Внешний вид', 'Appearance'],
+  objectives: ['Задачи', 'Objectives'],
+  requirements: ['Условия', 'Requirements'],
+  humanModels: ['Люди', 'Humans'],
+  elfModels: ['Эльфы', 'Elves'],
+  dwarfModels: ['Гномы', 'Dwarves'],
+  orcModels: ['Орки', 'Orcs'],
+  kamaelModels: ['Камаэль', 'Kamael'],
+  npcModels: ['NPC', 'NPC'],
   advanced: ['Параметры', 'Parameters'],
 }
 export type StructuredFieldKind =
@@ -73,6 +89,10 @@ export type StructuredField = {
   countOf?: string
   /** Tuple members are serialized in order. Each row is an array of values. */
   items?: readonly StructuredField[]
+  /** Column layout stores all members of one kind first, while exposing paired rows in the editor. */
+  tupleLayout?: 'columns'
+  /** Optional physical field; null means that its bytes are absent. */
+  when?: { key: string; equals: number } | { key: string; length: number }
   /** Editor-only identity, not written to DAT. */
   virtual?: boolean
   /** Physical occurrence of identical base keys (one-based). */
@@ -100,6 +120,8 @@ export function field(
     | 'count'
     | 'countOf'
     | 'items'
+    | 'tupleLayout'
+    | 'when'
     | 'virtual'
     | 'ordinalOf'
   > = {},
@@ -125,6 +147,8 @@ export type StructuredDescriptor = {
   fixedRows?: number
   label: Label
   crcProfile: GamekitCrcProfile
+  /** Default physical container for newly created documents; distinct from Gamekit CRC profile. */
+  defaultContainer?: 'GamekitData413' | 'Lineage2Ver413'
   keyFields: readonly string[]
   /** One implicit record without a count or physical key (e.g. EULA). */
   singleRecord?: boolean

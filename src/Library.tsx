@@ -106,6 +106,9 @@ export function Library({ item, status, select, pick, create, edit, busy }: Prop
             <b>{category(item.name, t)}</b>
             <span>{prettySize(item.bytes)}</span>
           </div>
+          {item.tag === 'Lineage2Ver413' && (
+            <p className="muted">{t('Стандартный контейнер', 'Standard container')} · Lineage2Ver413</p>
+          )}
           {!active && (
             <p className="inline">
               <LoaderCircle />

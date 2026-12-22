@@ -13,7 +13,7 @@ import {
 import { diffStructured, mergeStructured, structuredGroups } from '../src/structuredComparison.ts'
 const t = (_ru: string, en: string) => en
 
-test('all 70 originals have exact case-insensitive routing, including neutral filenames and Recipe-c projects', () => {
+test('all 78 originals have exact case-insensitive routing, including neutral filenames and Recipe-c projects', () => {
   const files = readdirSync(new URL('../public/originals/', import.meta.url)).filter((name) =>
     /\.dat$/i.test(name),
   )
@@ -26,7 +26,7 @@ test('all 70 originals have exact case-insensitive routing, including neutral fi
     if (!/-[er][u]?\.dat$/i.test(filename) && isStructuredProfile(profile))
       assert.equal(getStructuredProfile(profile).filename, filename)
   }
-  assert.equal(profileForFilename('armorgrp.dat'), undefined)
+  assert.equal(profileForFilename('not_supported.dat'), undefined)
 })
 
 for (const profile of ['skillsoundgrp', 'mobskillanimgrp'] as const) {

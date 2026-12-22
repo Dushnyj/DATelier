@@ -3,6 +3,8 @@ import { field, type StructuredDescriptor, type StructuredField } from './struct
 import { neutralComplexProfiles } from './neutralComplexProfiles.ts'
 import { neutralSkillProfiles } from './neutralSkillProfiles.ts'
 import { neutralMiscProfiles } from './neutralMiscProfiles.ts'
+import { lineageWorldProfiles } from './lineageWorldProfiles.ts'
+import { lineageEquipmentProfiles } from './lineageEquipmentProfiles.ts'
 export * from './structuredSchema.ts'
 const id = field('id', ['ID', 'ID'], 'uint')
 const description = field('description', ['Описание', 'Description'], 'ascf', 'description')
@@ -357,6 +359,8 @@ export const structuredProfiles = {
   ...neutralComplexProfiles,
   ...neutralSkillProfiles,
   ...neutralMiscProfiles,
+  ...lineageWorldProfiles,
+  ...lineageEquipmentProfiles,
 } as const satisfies Record<string, StructuredDescriptor>
 
 export type StructuredProfileId = keyof typeof structuredProfiles

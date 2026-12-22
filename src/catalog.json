@@ -12,10 +12,22 @@
     "sha256": "fc3e5c4a8088e8b694dce879ea8868c3ac12e85e2597096af2173d2c580ec804"
   },
   {
+    "name": "additionaleffect.dat",
+    "bytes": 1840,
+    "tag": "Lineage2Ver413",
+    "sha256": "6644feb575f694bf4fe5e0c9a90777c2e74409d9617b880573c44c262a2f95f0"
+  },
+  {
     "name": "AdditionalItemgrp.dat",
     "bytes": 47408,
     "tag": "GamekitData413",
     "sha256": "78e2284d9eef3f57ae8434d3cde0c5cc5a1d2fec760d645d549c5a6cb33c38b4"
+  },
+  {
+    "name": "armorgrp.dat",
+    "bytes": 882352,
+    "tag": "Lineage2Ver413",
+    "sha256": "8f8b7d4d6d7e2032e024ab411ec28bf457b12d02b182234c409df3dbee7b8ad1"
   },
   {
     "name": "castlename-e.dat",
@@ -204,6 +216,12 @@
     "sha256": "3877829790152a9eb95a5fa9a184de7e712c25401c21e734e8580b934632c63f"
   },
   {
+    "name": "Npcgrp.dat",
+    "bytes": 490672,
+    "tag": "Lineage2Ver413",
+    "sha256": "e8f7d504b8c35f8bce2c291573e75de7c5aeca052ae839b970c65da500e75f75"
+  },
+  {
     "name": "npcname-e.dat",
     "bytes": 91440,
     "tag": "GamekitData413",
@@ -268,6 +286,18 @@
     "bytes": 15152,
     "tag": "GamekitData413",
     "sha256": "b2a6ca7ed5675342d0ee1843cc6ebbcb98fc14fd421484d4be1ed0632650fbd5"
+  },
+  {
+    "name": "questname-e.dat",
+    "bytes": 314032,
+    "tag": "Lineage2Ver413",
+    "sha256": "4bf1773c36a8fa7b932fff70ee9c14dcc453e6cf621f07e5ab5874e53fff3ef3"
+  },
+  {
+    "name": "questname-ru.dat",
+    "bytes": 358704,
+    "tag": "Lineage2Ver413",
+    "sha256": "f6214646081c01cee00be81d24d1cbac01f19b55f11274ad58de0d52c765f128"
   },
   {
     "name": "raiddata-e.dat",
@@ -418,5 +448,23 @@
     "bytes": 560,
     "tag": "GamekitData413",
     "sha256": "4b3f31b22659edf1c1d79a562eed67dc119ca6d5ec1ceadd086f333e5c296bea"
+  },
+  {
+    "name": "weapongrp.dat",
+    "bytes": 358448,
+    "tag": "Lineage2Ver413",
+    "sha256": "8efb243c01ab649e0619af64c850c1a09c5f404a0a9a832cdf39eb4343d51890"
+  },
+  {
+    "name": "ZoneName-e.dat",
+    "bytes": 10288,
+    "tag": "Lineage2Ver413",
+    "sha256": "eb8c065cf92404a75879961bd7dfea5f528bed04b23fae0b6e2d2e796646a039"
+  },
+  {
+    "name": "zonename-ru.dat",
+    "bytes": 10288,
+    "tag": "Lineage2Ver413",
+    "sha256": "eb8c065cf92404a75879961bd7dfea5f528bed04b23fae0b6e2d2e796646a039"
   }
 ]

@@ -34,6 +34,7 @@ import {
   structuredKey,
   structuredText,
   structuredFieldText,
+  structuredFieldEnabled,
   cloneStructuredValue,
   initialStructuredValue,
   type Float32Value,
@@ -1288,7 +1289,8 @@ function StructuredInspector({
     .map((key) => ({ key, label: t(...structuredGroupLabels[key]) }))
   const visibleTabs = tabs.filter(({ key }) => mainFields.some((f) => fieldTab(f) === key))
   const activeTab = visibleTabs.some((b) => b.key === tab) ? tab : visibleTabs[0]?.key
-  const fields = mainFields.filter((f) => fieldTab(f) === activeTab)
+  const tabFields = mainFields.filter((f) => fieldTab(f) === activeTab)
+  const fields = tabFields.filter((f) => structuredFieldEnabled(f, row.values))
   const changed = modified.has(row.id)
   function renderField(field: StructuredField) {
     return (
@@ -1389,7 +1391,11 @@ function StructuredInspector({
         </div>
       </div>
       {visibleTabs.length > 1 && (
-        <div className="tabs structuredTabs" role="group" aria-label={t('Поля записи', 'Record fields')}>
+        <div
+          className={'tabs structuredTabs' + (visibleTabs.length > 6 ? ' multiTabs' : '')}
+          role="group"
+          aria-label={t('Поля записи', 'Record fields')}
+        >
           {visibleTabs.map((b) => (
             <button
               key={b.key}
@@ -1404,6 +1410,14 @@ function StructuredInspector({
       )}
       <div className="editorScroll">
         <div className="structuredFields">
+          {fields.length !== tabFields.length && (
+            <p className="structuredAdvancedHint">
+              {t(
+                'Некоторые поля не применяются при текущих параметрах записи и отсутствуют в DAT.',
+                'Some fields do not apply to the current record settings and are absent from the DAT.',
+              )}
+            </p>
+          )}
           {activeTab === 'advanced' && (
             <p className="structuredAdvancedHint">
               {t(

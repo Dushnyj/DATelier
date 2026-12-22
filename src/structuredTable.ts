@@ -161,7 +161,7 @@ export function structuredValueEqual(a?: StructuredValue, b?: StructuredValue): 
 
 export function cloneStructuredValue(value: StructuredValue): StructuredValue {
   if (Array.isArray(value)) return value.map(cloneStructuredValue)
-  if (typeof value === 'object') return { ...value }
+  if (value !== null && typeof value === 'object') return { ...value }
   return value
 }
 
@@ -176,7 +176,7 @@ export function sameStructured(a: StructuredRow, b?: StructuredRow) {
 }
 
 export function structuredText(value: StructuredValue | undefined): string {
-  if (value === undefined) return ''
+  if (value == null) return ''
   if (Array.isArray(value)) return value.map((entry) => structuredText(entry)).join(', ')
   return isFloat32Value(value) ? formatFloat32(value) : isAscfValue(value) ? value.text : String(value)
 }
@@ -219,6 +219,30 @@ export function initialStructuredValue(field: StructuredField): StructuredValue 
     case 'float':
       return { bits: 0 }
   }
+}
+
+/** Conditional fields occupy no bytes when their controlling value does not match. */
+export function structuredFieldEnabled(field: StructuredField, values: StructuredRow['values']): boolean {
+  const condition = field.when
+  if (!condition) return true
+  const value = values[condition.key]
+  return 'equals' in condition
+    ? value === condition.equals
+    : Array.isArray(value) && value.length === condition.length
+}
+
+/** A controller edit activates defaults or removes absent fields atomically. */
+export function normalizeStructuredDependencies(
+  profile: StructuredProfileId,
+  values: StructuredRow['values'],
+) {
+  const result = { ...values }
+  for (const field of getStructuredProfile(profile).fields) {
+    if (!field.when) continue
+    if (!structuredFieldEnabled(field, result)) result[field.key] = null
+    else if (result[field.key] == null) result[field.key] = initialStructuredValue(field)
+  }
+  return result
 }
 
 export function createStructuredRow(
@@ -288,7 +312,8 @@ export function createStructuredRow(
     for (const [i, row] of (existing ?? []).entries()) virtualValues(definition, row.values, i, occurrences)
     Object.assign(values, virtualValues(definition, values, existing?.length ?? 0, occurrences))
   }
-  return { id: structuredKey(profile, values), values }
+  const normalized = normalizeStructuredDependencies(profile, values)
+  return { id: structuredKey(profile, normalized), values: normalized }
 }
 
 const i32 = (n: unknown): n is number =>
@@ -434,7 +459,17 @@ function rowSize(row: StructuredRow, schema: StructuredProfile, t: Translate): n
   let size = 0
   for (const field of schema.fields) {
     if (!Object.hasOwn(row.values, field.key)) fail(field.key)
+    if (!structuredFieldEnabled(field, row.values)) {
+      if (row.values[field.key] !== null) fail(field.key)
+      continue
+    }
     const fieldBytes = structuredFieldSize(field, row.values[field.key], () => fail(field.key))
+    if (typeof field.count === 'object') {
+      const source = schema.wireFields.find((f) => f.key === (field.count as { from: string }).from)
+      const list = source?.countOf ? row.values[source.countOf] : undefined
+      const value = row.values[field.key]
+      if (!Array.isArray(list) || !Array.isArray(value) || list.length !== value.length) fail(field.key)
+    }
     if (!field.virtual) size += fieldBytes
     if (size > MAX_BYTES - 4 - safePackageSize) fail(t('Размер строки', 'Record size'))
   }
@@ -485,7 +520,7 @@ export function validateStructuredRows(
 }
 
 function minimumFieldSize(field: StructuredField): number {
-  if (field.virtual) return 0
+  if (field.virtual || field.when) return 0
   switch (field.kind) {
     case 'byte':
     case 'ascf':
@@ -548,6 +583,12 @@ function readValue(
             ? field.items!.reduce((sum, member) => sum + minimumFieldSize(member), 0)
             : 4
       if (count * min > input.remaining) throw Error('Array length')
+      if (field.kind === 'tupleList' && field.tupleLayout === 'columns') {
+        const tuples: StructuredValue[][] = Array.from({ length: count }, () => [])
+        for (const member of field.items!)
+          for (const tuple of tuples) tuple.push(readValue(input, member, counts))
+        return tuples
+      }
       return Array.from({ length: count }, (): StructuredValue => {
         switch (field.kind) {
           case 'intList':
@@ -594,6 +635,10 @@ export function readStructuredTable(
       const counts: Record<string, number> = {}
       for (const field of schema.wireFields) {
         if (field.virtual) continue
+        if (!structuredFieldEnabled(field, values)) {
+          values[field.key] = null
+          continue
+        }
         const value = readValue(input, field, counts)
         if (field.countOf) {
           if (!u32(value) || value > MAX_STRUCTURED_LIST) throw Error('Invalid external count')
@@ -653,6 +698,11 @@ function writeValue(out: BinaryWriter, field: StructuredField, value: Structured
     case 'tupleList': {
       const list = value as StructuredValue[]
       writeCount(out, listCount(field), list.length)
+      if (field.kind === 'tupleList' && field.tupleLayout === 'columns') {
+        for (const [index, member] of field.items!.entries())
+          for (const entry of list) writeValue(out, member, (entry as StructuredValue[])[index])
+        break
+      }
       for (const entry of list) {
         if (field.kind === 'byteList') out.byte(entry as number)
         else if (field.kind === 'unicodeList') out.unicode(entry as string)
@@ -678,7 +728,7 @@ export function writeStructuredTable(
   if (!schema.singleRecord && schema.recordCount === undefined) out.u32(rows.length)
   for (const row of rows)
     for (const field of schema.wireFields) {
-      if (field.virtual) continue
+      if (field.virtual || !structuredFieldEnabled(field, row.values)) continue
       writeValue(
         out,
         field,

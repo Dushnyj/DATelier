@@ -127,6 +127,12 @@
 .structuredTabs button {
   flex: none;
 }
+.structuredTabs.multiTabs {
+  flex-wrap: wrap;
+  height: auto;
+  row-gap: 0;
+  flex-shrink: 0;
+}
 .structuredFields {
   padding: 13px var(--inner) 20px;
   display: grid;

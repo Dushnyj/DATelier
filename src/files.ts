@@ -15,16 +15,19 @@ import {
   type Translate,
 } from './model.ts'
 import { readPlain, writePlain } from './plain.ts'
+import { type GamekitCrcProfile, type ProgressListener } from './gamekit413.ts'
 import {
-  decodeGamekit413WithProfile,
-  encodeGamekit413,
-  isGamekit413,
-  type GamekitCrcProfile,
-  type ProgressListener,
-} from './gamekit413.ts'
+  detectDatContainer,
+  decodeDatContainer,
+  encodeDatContainer,
+  validContainer,
+  type DatContainer,
+} from './datContainer.ts'
 
 const header =
   'id\tUNK_0\tmessage\tgroup\trgba[0]\trgba[1]\trgba[2]\trgba[3]\titem_sound\tsys_msg_ref\tUNK_1[0]\tUNK_1[1]\tUNK_1[2]\tUNK_1[3]\tUNK_1[4]\tsub_msg\ttype'
+export const systemTsvPrefix = '#DATelier\tsystemmsg\t'
+const lineageSystemTsvHeader = systemTsvPrefix + 'Interlude\tLineage2Ver413\t-'
 const utf8 = new TextEncoder()
 type TableFormat = {
   encoding: 'utf8' | 'utf8bom' | 'utf16'
@@ -37,7 +40,7 @@ export type DocumentFile = {
   layout: Layout
   rows: Row[]
   format: Format
-  container?: 'GamekitData413'
+  container?: DatContainer
   crcProfile?: GamekitCrcProfile
   table?: TableFormat
   original?: Uint8Array
@@ -79,6 +82,8 @@ function readTable(text: string, encoding: TableFormat['encoding'], t: Translate
   const eol = text.includes('\r\n') ? '\r\n' : '\n'
   const last = text.match(/(?:\r?\n)+$/)?.[0] ?? ''
   const lines = text.slice(0, text.length - last.length).split(/\r?\n/)
+  const container = lines[0] === lineageSystemTsvHeader ? ('Lineage2Ver413' as const) : undefined
+  if (container) lines.shift()
   const columns = lines.shift()
   if (columns !== header || lines.length > MAX_ROWS)
     throw Error(
@@ -95,11 +100,14 @@ function readTable(text: string, encoding: TableFormat['encoding'], t: Translate
       raw.set(row.id, cells)
       return row
     } catch {
-      throw Error(t('Некорректная запись SystemMsg, строка ', 'Invalid SystemMsg record, line ') + (i + 2))
+      throw Error(
+        t('Некорректная запись SystemMsg, строка ', 'Invalid SystemMsg record, line ') +
+          (i + (container ? 3 : 2)),
+      )
     }
   })
   validate(rows, 'Interlude', t)
-  return { rows, table: { encoding, eol, last, raw } }
+  return { rows, container, table: { encoding, eol, last, raw } }
 }
 function recordCells(r: Row) {
   const field = (k: StringKey) => r[modeKey(k)] + ',' + r[k] + (r[k] ? '\\0' : '')
@@ -144,7 +152,10 @@ function writeTable(doc: DocumentFile, rows: Row[], t: Translate) {
     }
     return fresh.join('\t')
   })
-  const text = [header, ...lines].join(table?.eol ?? '\n') + (table?.last ?? '\n')
+  const text =
+    [...(doc.container === 'Lineage2Ver413' ? [lineageSystemTsvHeader] : []), header, ...lines].join(
+      table?.eol ?? '\n',
+    ) + (table?.last ?? '\n')
   if (table?.encoding === 'utf16') {
     const out = new Uint8Array(2 + text.length * 2),
       view = new DataView(out.buffer)
@@ -171,11 +182,8 @@ function readProject(text: string, t: Translate) {
   if (
     content?.datelier !== 1 ||
     !['Interlude', 'TheSourceOfFlame'].includes(content.layout) ||
-    (content.container !== undefined &&
-      (content.container !== 'GamekitData413' || content.layout !== 'Interlude')) ||
-    (content.crcProfile !== undefined &&
-      (content.container !== 'GamekitData413' ||
-        !['GamekitData413', 'Lineage2Ver413'].includes(content.crcProfile))) ||
+    (content.container === 'GamekitData413' && content.layout !== 'Interlude') ||
+    !validContainer(content.container, content.crcProfile) ||
     !Array.isArray(content.rows)
   )
     throw error()
@@ -197,26 +205,16 @@ function readProject(text: string, t: Translate) {
 export async function parseFile(name: string, data: Uint8Array, t: Translate): Promise<DocumentFile> {
   if (data.length > MAX_BYTES || !data.length)
     throw Error(t('Нужен непустой файл до 32 МБ.', 'Choose a non-empty file up to 32 MB.'))
-  if (isGamekit413(data)) {
-    const { payload, crcProfile } = await decodeGamekit413WithProfile(data)
+  if (detectDatContainer(data)) {
+    const { payload, container, crcProfile } = await decodeDatContainer(data)
     let records
     try {
-      records = readPlain(payload, t, 'Interlude')
+      records = readPlain(payload, t, container === 'GamekitData413' ? 'Interlude' : undefined)
     } catch (e) {
-      throw Error('GamekitData413: ' + (e as Error).message)
+      throw Error(container + ': ' + (e as Error).message)
     }
-    return { name, format: 'dat', container: 'GamekitData413', crcProfile, ...records, original: data }
+    return { name, format: 'dat', container, crcProfile, ...records, original: data }
   }
-  const prefix = new TextDecoder('utf-16le').decode(data.slice(0, 28))
-  if (prefix === 'Lineage2Ver413')
-    throw Error(
-      prefix +
-        ': ' +
-        t(
-          'контейнер не поддерживается. Доступны GamekitData413 SystemMsg, открытый DAT, TXT/TSV и JSON.',
-          'container not supported. Use GamekitData413 SystemMsg, plain DAT, TXT/TSV or JSON.',
-        ),
-    )
   const utf16 = data[0] === 255 && data[1] === 254
   const encoding = utf16
     ? 'utf16'
@@ -226,6 +224,7 @@ export async function parseFile(name: string, data: Uint8Array, t: Translate): P
   const start = new TextDecoder(utf16 ? 'utf-16le' : 'utf-8').decode(data.slice(0, 128)).trimStart()
   if (
     start.startsWith('id\t') ||
+    start.startsWith(systemTsvPrefix) ||
     (start.startsWith('{') && !start.includes('\x00')) ||
     /\.(txt|tsv|json)$/i.test(name)
   ) {
@@ -249,6 +248,7 @@ export async function makeFile(
   onProgress?: ProgressListener,
 ) {
   validate(rows, doc.layout, t)
+  if (!validContainer(doc.container, doc.crcProfile)) throw Error('Invalid DAT container metadata.')
   if (doc.container === 'GamekitData413' && doc.layout !== 'Interlude')
     throw Error(
       t(
@@ -274,8 +274,7 @@ export async function makeFile(
   else {
     bytes = writePlain(rows, doc.layout)
     if (bytes.length > MAX_BYTES) throw tooLarge()
-    if (doc.container === 'GamekitData413')
-      bytes = await encodeGamekit413(bytes, doc.crcProfile, onProgress)
+    if (doc.container) bytes = await encodeDatContainer(bytes, doc.container, doc.crcProfile, onProgress)
   }
   if (bytes.length > MAX_BYTES) throw tooLarge()
   return bytes

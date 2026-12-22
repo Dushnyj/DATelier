@@ -26,8 +26,8 @@ const fixtures = [
 ] as const
 
 test('registry includes all six additional EN/RU schema pairs in the supported catalog', () => {
-  assert.equal(originalNames.length, 70)
-  assert.equal(new Set(originalNames).size, 70)
+  assert.equal(originalNames.length, 78)
+  assert.equal(new Set(originalNames).size, 78)
   for (const [profile, , crc] of fixtures) {
     for (const lang of ['e', 'ru']) {
       const name = profile + '-' + lang + '.dat'

@@ -20,8 +20,8 @@ import { blank } from '../src/model.ts'
 const t = (_ru: string, en: string) => en
 const counts = { sysstring: 3674, npcstring: 6341, classinfo: 12, instantzonedata: 187, obscene: 0 }
 test('registry exposes the supported EN/RU families and handles edited filenames', () => {
-  assert.equal(originalNames.length, 70)
-  assert.equal(new Set(originalNames).size, 70)
+  assert.equal(originalNames.length, 78)
+  assert.equal(new Set(originalNames).size, 78)
   for (const name of originalNames)
     assert.equal(
       profileForFilename(name.toUpperCase()),

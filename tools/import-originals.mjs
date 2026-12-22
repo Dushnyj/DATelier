@@ -8,7 +8,7 @@ const project = fileURLToPath(new URL('../', import.meta.url))
 const target = path.resolve(project, 'public', 'originals')
 const catalog = path.resolve(project, 'src', 'catalog.json')
 const dir = process.argv[2]
-if (!dir) throw Error('Usage: npm run originals -- "C:\\Games\\Scryde"')
+if (!dir) throw Error('Usage: npm run originals -- "C:\\path\\to\\copies" [--merge]')
 const input = await realpath(dir)
 const nested = (base, sub) => {
   const relative = path.relative(base, sub)
@@ -17,7 +17,8 @@ const nested = (base, sub) => {
   )
 }
 if (nested(input, target) || nested(target, input)) throw Error('Source and destination must be separate.')
-const entries = []
+const merge = process.argv.includes('--merge')
+const entries = merge ? JSON.parse(await readFile(catalog, 'utf8')) : []
 const files = []
 async function find(root) {
   for (const f of await readdir(root, { withFileTypes: true })) {
@@ -33,7 +34,28 @@ await mkdir(target, { recursive: true })
 if ((await lstat(target)).isSymbolicLink() || !nested(await realpath(project), await realpath(target)))
   throw Error('Unexpected output directory')
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
+const allowed = new Set(['GamekitData413', 'Lineage2Ver413'])
+const previous = new Map()
+for (const row of entries) {
+  if (
+    !/^[a-zA-Z0-9_.-]+\.dat$/i.test(row.name) ||
+    previous.has(row.name.toLowerCase()) ||
+    !allowed.has(row.tag)
+  )
+    throw Error('Invalid existing catalog entry: ' + row.name)
+  const file = path.join(target, row.name)
+  if (!(await lstat(file)).isFile()) throw Error('Invalid existing original: ' + row.name)
+  const bytes = await readFile(file)
+  if (
+    bytes.length !== row.bytes ||
+    bytes.subarray(0, 28).toString('utf16le') !== row.tag ||
+    digest(bytes) !== row.sha256
+  )
+    throw Error('Existing original differs: ' + row.name)
+  previous.set(row.name.toLowerCase(), row)
+}
 const paths = new Set()
+let matched = 0
 for (const full of files.sort()) {
   const name = path.basename(full)
   if (!/^[a-zA-Z0-9_.-]+\.dat$/i.test(name) || paths.has(name.toLowerCase()))
@@ -42,8 +64,14 @@ for (const full of files.sort()) {
   const bytes = await readFile(full)
   const sha256 = digest(bytes)
   // Strict allowlist: no other client containers belong in this collection.
-  if (bytes.subarray(0, 28).toString('utf16le') !== 'GamekitData413') continue
-  const tag = 'GamekitData413'
+  const tag = bytes.subarray(0, 28).toString('utf16le')
+  if (!allowed.has(tag)) continue
+  matched++
+  const prior = previous.get(name.toLowerCase())
+  if (prior) {
+    if (prior.sha256 !== sha256) throw Error('Existing file differs; not overwritten: ' + name)
+    continue
+  }
   const out = path.join(target, name)
   try {
     await writeFile(out, bytes, { flag: 'wx' })
@@ -54,7 +82,7 @@ for (const full of files.sort()) {
     throw Error('Existing file differs; not overwritten: ' + name)
   entries.push({ name, bytes: bytes.length, tag, sha256 })
 }
-if (!entries.length) throw Error('No matching files.')
+if (!matched) throw Error('No matching files.')
 entries.sort((a, b) => a.name.localeCompare(b.name, 'en'))
 await writeFile(catalog, JSON.stringify(entries, null, 2) + '\n')
 console.log(

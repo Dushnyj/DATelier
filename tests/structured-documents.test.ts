@@ -17,7 +17,7 @@ import { readStructuredTable, createStructuredRow } from '../src/structuredTable
 const t = (_ru: string, en: string) => en
 
 test('registry routes four structured EN/RU families and exposes the supported originals', () => {
-  assert.equal(originalNames.length, 70)
+  assert.equal(originalNames.length, 78)
   for (const name of ['npcname', 'skillname', 'itemname', 'gametip'] as const) {
     assert.equal(profileForFilename(name + '-RU-edited.dat'), name)
     assert.ok(originalNames.includes(name + '-e.dat'))

@@ -106,8 +106,9 @@ export function mergeStructured(
 }
 
 const isAscf = (value: StructuredValue): value is Extract<StructuredValue, { text: string }> =>
-  typeof value === 'object' && !Array.isArray(value) && 'text' in value
+  value !== null && typeof value === 'object' && !Array.isArray(value) && 'text' in value
 function rawText(value: StructuredValue): string {
+  if (value === null) return ''
   if (typeof value === 'string') return value
   if (typeof value === 'number') return String(value)
   if (Array.isArray(value)) return value.map((v) => structuredText(v)).join(' · ')
@@ -144,6 +145,7 @@ function valueFor(
   t: Translate,
   whitespace = false,
 ): ComparisonValue {
+  if (value === null) return { text: t('Не применяется', 'Not applicable'), state: 'empty' }
   if (isFloat32Value(value)) {
     return { text: formatFloat32(value), detail: 'FLOAT32 · ' + floatHex(value.bits) }
   }

@@ -22,7 +22,11 @@ import {
 } from './documents.ts'
 import { originalNames, profileForFilename, profileLabel, type ProfileId } from './profiles.ts'
 import { blankTextRow, type TextRow } from './textTable.ts'
-import { getStructuredProfile, type StructuredProfileId } from './structuredProfiles.ts'
+import {
+  getStructuredProfile,
+  isStructuredProfile,
+  type StructuredProfileId,
+} from './structuredProfiles.ts'
 import {
   createStructuredRow,
   structuredText,
@@ -112,7 +116,11 @@ export function NewFile({
                 ? layoutLabel('Interlude')
                 : profileLabel(profile, t) + ' · High Five'}
             </strong>
-            <span>GamekitData413</span>
+            <span>
+              {isStructuredProfile(profile)
+                ? (getStructuredProfile(profile).defaultContainer ?? 'GamekitData413')
+                : 'GamekitData413'}
+            </span>
           </div>
         </div>
         <div className="actions">
@@ -151,8 +159,8 @@ export function ExportDialog({
   const options: [Format, string][] = [
     [
       'dat',
-      doc.container === 'GamekitData413'
-        ? 'DAT · GamekitData413'
+      doc.container
+        ? 'DAT · ' + doc.container
         : source.kind !== 'systemmsg'
           ? t('DAT · открытая таблица', 'DAT · plain table')
           : t('DAT · открытый SystemMsg', 'DAT · plain SystemMsg'),
@@ -235,15 +243,12 @@ export function ExportDialog({
         />
         <p className="muted">
           {format === 'dat'
-            ? doc.container === 'GamekitData413'
+            ? doc.container
               ? t(
-                  'Клиентский DAT GamekitData413. Записи будут упакованы и зашифрованы при скачивании.',
-                  'GamekitData413 client DAT. Records are packed and encoded when downloaded.',
+                  `Контейнер ${doc.container}. Записи будут упакованы и зашифрованы при скачивании.`,
+                  `${doc.container} container. Records are packed and encoded when downloaded.`,
                 )
-              : t(
-                  'Открытая двоичная таблица. Это не клиентский формат GamekitData413.',
-                  'Plain binary table. This is not the client’s GamekitData413 format.',
-                )
+              : t('Открытая двоичная таблица без шифрования.', 'Unencrypted plain binary table.')
             : format === 'txt'
               ? source.kind === 'structured'
                 ? t(
@@ -264,7 +269,7 @@ export function ExportDialog({
                   'All fields are preserved for reopening in DATelier.',
                 )}
         </p>
-        {saving && format === 'dat' && doc.container === 'GamekitData413' && (
+        {saving && format === 'dat' && doc.container && (
           <div className="exportProgress">
             <span>
               {progress?.stage === 'encrypt'
@@ -562,8 +567,8 @@ export function Help({ close }: Close) {
         </p>
         <p>
           {t(
-            `Поддерживаемые DAT: ${originalNames.length}. Клиентские файлы открываются и сохраняются в GamekitData413. Также доступны открытые DAT, таблицы TXT/TSV и JSON. Исходные файлы в библиотеке не изменяются.`,
-            `Supported DAT files: ${originalNames.length}. Client files open and save in GamekitData413. Plain DAT, TXT/TSV and JSON are also supported. Library originals stay unchanged.`,
+            `Поддерживаемые DAT: ${originalNames.length}. GamekitData413 и Lineage2Ver413 открываются и сохраняются в исходном формате. Также доступны открытые DAT, таблицы TXT/TSV и JSON. Исходные файлы в библиотеке не изменяются.`,
+            `Supported DAT files: ${originalNames.length}. GamekitData413 and Lineage2Ver413 open and save in their original format. Plain DAT, TXT/TSV and JSON are also supported. Library originals stay unchanged.`,
           )}
         </p>
         <p>

@@ -1,6 +1,7 @@
 import { getStructuredProfile, type StructuredProfileId } from './structuredProfiles.ts'
 import {
   sameStructured,
+  normalizeStructuredDependencies,
   structuredKey,
   structuredValueEqual,
   validateStructuredRow,
@@ -18,7 +19,10 @@ export function patchStructuredRecord(
   t: Translate,
 ): StructuredRow {
   const descriptor = getStructuredProfile(profile)
-  const values = { ...row.values, ...patch } as StructuredRow['values']
+  const values = normalizeStructuredDependencies(profile, {
+    ...row.values,
+    ...patch,
+  } as StructuredRow['values'])
   for (const key of descriptor.keyFields) {
     if (!descriptor.editableKeyFields?.includes(key) && !structuredValueEqual(values[key], row.values[key]))
       throw Error(t('Ключ записи нельзя изменить.', 'The record key cannot be changed.'))

@@ -1,11 +1,12 @@
 import { MAX_BYTES, MAX_ROWS, type Format, type Translate } from './model.ts'
+import { type GamekitCrcProfile, type ProgressListener } from './gamekit413.ts'
 import {
-  decodeGamekit413WithProfile,
-  encodeGamekit413,
-  isGamekit413,
-  type GamekitCrcProfile,
-  type ProgressListener,
-} from './gamekit413.ts'
+  detectDatContainer,
+  decodeDatContainer,
+  encodeDatContainer,
+  validContainer,
+  type DatContainer,
+} from './datContainer.ts'
 import {
   getStructuredProfile,
   isStructuredProfile,
@@ -28,21 +29,13 @@ export type StructuredDocumentFile = {
   profile: StructuredProfileId
   rows: StructuredRow[]
   format: Format
-  container?: 'GamekitData413'
+  container?: DatContainer
   crcProfile?: GamekitCrcProfile
   original?: Uint8Array
 }
 
 function invalid(t: Translate) {
   return Error(t('Некорректная структурированная таблица DATelier.', 'Invalid DATelier structured table.'))
-}
-function validContainer(container: unknown, crcProfile: unknown) {
-  return (
-    (container === undefined || container === 'GamekitData413') &&
-    (crcProfile === undefined ||
-      (container === 'GamekitData413' &&
-        (crcProfile === 'GamekitData413' || crcProfile === 'Lineage2Ver413')))
-  )
 }
 export async function parseStructuredDat(
   name: string,
@@ -51,12 +44,12 @@ export async function parseStructuredDat(
   t: Translate,
 ): Promise<StructuredDocumentFile> {
   const base = { name, kind: 'structured' as const, profile, format: 'dat' as const, original: data }
-  if (isGamekit413(data)) {
-    const { payload, crcProfile } = await decodeGamekit413WithProfile(data)
+  if (detectDatContainer(data)) {
+    const { payload, container, crcProfile } = await decodeDatContainer(data)
     return {
       ...base,
       rows: readStructuredTable(payload, profile, t),
-      container: 'GamekitData413',
+      container,
       crcProfile,
     }
   }
@@ -143,15 +136,19 @@ export async function makeStructuredFile(
   onProgress?: ProgressListener,
 ) {
   validateStructuredRows(rows, doc.profile, t)
+  if (!validContainer(doc.container, doc.crcProfile)) throw invalid(t)
   let bytes: Uint8Array
   if (format === 'dat') {
     if (doc.original && doc.format === 'dat' && rows === doc.rows) return doc.original
     bytes = writeStructuredTable(rows, doc.profile, t)
     if (bytes.length > MAX_BYTES) throw invalid(t)
-    if (doc.container === 'GamekitData413')
-      bytes = await encodeGamekit413(
+    if (doc.container)
+      bytes = await encodeDatContainer(
         bytes,
-        doc.crcProfile ?? getStructuredProfile(doc.profile).crcProfile,
+        doc.container,
+        doc.container === 'GamekitData413'
+          ? (doc.crcProfile ?? getStructuredProfile(doc.profile).crcProfile)
+          : undefined,
         onProgress,
       )
   } else {

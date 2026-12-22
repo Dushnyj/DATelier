@@ -739,12 +739,20 @@ test('catalog only exposes supported originals without read-only or hash panels'
     'ridedata.dat',
     'transformdata.dat',
     'Hairaccessorylocgrp.dat',
+    'additionaleffect.dat',
+    'ZoneName-e.dat',
+    'zonename-ru.dat',
+    'questname-e.dat',
+    'questname-ru.dat',
+    'armorgrp.dat',
+    'weapongrp.dat',
+    'Npcgrp.dat',
   ])
   await expect(page.locator('.sourcePane h2')).toHaveText('systemmsg-e.dat')
   await expect(page.locator('.row')).toHaveCount(0)
   await expect(page.locator('body')).not.toContainText(/демо|demo/i)
   await toggle.click()
-  await expect(page.locator('#dat-list [role=option]')).toHaveCount(70)
+  await expect(page.locator('#dat-list [role=option]')).toHaveCount(78)
   await page.locator('.fileSearch input').fill('systemmsg')
   await expect(page.locator('#dat-list [role=option]')).toHaveCount(2)
   await page.keyboard.press('ArrowDown')
