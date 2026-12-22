@@ -147,8 +147,6 @@ export type StructuredDescriptor = {
   fixedRows?: number
   label: Label
   crcProfile: GamekitCrcProfile
-  /** Default physical container for newly created documents; distinct from Gamekit CRC profile. */
-  defaultContainer?: 'GamekitData413' | 'Lineage2Ver413'
   keyFields: readonly string[]
   /** One implicit record without a count or physical key (e.g. EULA). */
   singleRecord?: boolean

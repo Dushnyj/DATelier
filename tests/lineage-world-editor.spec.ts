@@ -1,6 +1,7 @@
+import { fixtureBytes, chooseScrydeFixture } from './browserFixture.ts'
 import { test, expect, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
-import { decodeLineage413 } from '../src/lineage413.ts'
+import { decodeGamekit413 } from '../src/gamekit413.ts'
 import { parseDocument, isStructuredDocument } from '../src/documents.ts'
 import { readStructuredTable, type StructuredRow } from '../src/structuredTable.ts'
 import type { StructuredProfileId } from '../src/structuredProfiles.ts'
@@ -14,12 +15,10 @@ const array = (page: Page, key: string) => field(page, key).locator('.structured
 const tab = (page: Page, name: string) => inspector(page).getByRole('button', { name, exact: true }).click()
 
 async function open(page: Page, name: string, profile: StructuredProfileId, key: string) {
-  const source = await parseDocument(name, await readFile('public/originals/' + name), t)
+  const source = await parseDocument(name, fixtureBytes(name), t)
   if (!isStructuredDocument(source) || source.profile !== profile) throw Error('Invalid original fixture')
   await page.goto('./')
-  await page.locator('button.catalogGrid').filter({ hasText: name }).click()
-  await page.getByText('Оригинал из каталога проверен').waitFor()
-  await button(page, 'Редактировать оригинал').click()
+  await chooseScrydeFixture(page, name)
   const selected = dictionary(page).getByRole('option', { selected: true })
   await expect(selected).toHaveAttribute('aria-setsize', String(source.rows.length), { timeout: 15000 })
   if ((await selected.getAttribute('data-record-key')) !== key) {
@@ -39,8 +38,8 @@ async function download(page: Page, filename: string, profile: StructuredProfile
   const file = await pending
   expect(file.suggestedFilename()).toBe(filename)
   const bytes = await readFile(await file.path())
-  expect(new TextDecoder('utf-16le').decode(bytes.subarray(0, 28))).toEqual('Lineage2Ver413')
-  return readStructuredTable(await decodeLineage413(bytes), profile, t)
+  expect(new TextDecoder('utf-16le').decode(bytes.subarray(0, 28))).toEqual('GamekitData413')
+  return readStructuredTable(await decodeGamekit413(bytes), profile, t)
 }
 
 function change(rows: StructuredRow[], id: string, patch: StructuredRow['values']) {

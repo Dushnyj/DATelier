@@ -1,7 +1,8 @@
+import { fixtureBytes, chooseScrydeFixture } from './browserFixture.ts'
 import { test, expect, type Page } from '@playwright/test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { decodeGamekit413WithProfile } from '../src/gamekit413.ts'
+import { decodeDatContainer } from '../src/datContainer.ts'
 import { readStructuredTable } from '../src/structuredTable.ts'
 import { getStructuredProfile, type StructuredProfileId } from '../src/structuredProfiles.ts'
 
@@ -14,14 +15,10 @@ const record = (page: Page, key: string) => table(page).locator(`[data-record-ke
 
 async function open(page: Page, profile: StructuredProfileId) {
   const filename = getStructuredProfile(profile).filename!
-  const { payload, crcProfile } = await decodeGamekit413WithProfile(
-    await readFile('public/originals/' + filename),
-  )
+  const { payload, container } = await decodeDatContainer(fixtureBytes(filename))
   const rows = readStructuredTable(payload, profile, t)
   await page.goto('./')
-  await page.locator('button.catalogGrid').filter({ hasText: filename }).click()
-  await page.getByText('Оригинал из каталога проверен').waitFor()
-  await button(page, 'Редактировать оригинал').click()
+  await chooseScrydeFixture(page, filename)
   await expect(table(page).getByRole('option', { selected: true })).toHaveAttribute(
     'aria-setsize',
     String(rows.length),
@@ -31,7 +28,7 @@ async function open(page: Page, profile: StructuredProfileId) {
     'data-record-key',
     rows[0].id,
   )
-  return { rows, crcProfile }
+  return { rows, container }
 }
 
 async function download(page: Page, profile: StructuredProfileId) {
@@ -40,7 +37,8 @@ async function download(page: Page, profile: StructuredProfileId) {
   await dialog.getByRole('combobox', { name: 'Формат', exact: true }).selectOption('dat')
   const pending = page.waitForEvent('download', { timeout: 100_000 })
   await dialog.getByRole('button', { name: 'Скачать', exact: true }).click()
-  const decoded = await decodeGamekit413WithProfile(await readFile(await (await pending).path()))
+  const decoded = await decodeDatContainer(await readFile(await (await pending).path()))
+  assert.equal(decoded.container, 'GamekitData413')
   assert.equal(decoded.crcProfile, getStructuredProfile(profile).crcProfile)
   return readStructuredTable(decoded.payload, profile, t)
 }

@@ -1,6 +1,7 @@
+import { chooseScrydeFixture } from './browserFixture.ts'
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
-import { decodeLineage413, isLineage413 } from '../src/lineage413.ts'
+import { decodeGamekit413, isGamekit413 } from '../src/gamekit413.ts'
 import {
   createStructuredRow,
   normalizeStructuredDependencies,
@@ -17,9 +18,7 @@ const entries = (page: Page, key: string) => array(page, key).locator('.structur
 
 async function open(page: Page, name: string, id: string, count: number) {
   await page.goto('./')
-  await page.locator('button.catalogGrid').filter({ hasText: name }).click()
-  await page.getByText('Оригинал из каталога проверен').waitFor()
-  await button(page, 'Редактировать оригинал').click()
+  await chooseScrydeFixture(page, name)
   const dictionary = page.locator('.structuredDictionary')
   const selected = dictionary.getByRole('option', { selected: true })
   await expect(selected).toHaveAttribute('aria-setsize', String(count), { timeout: 90000 })
@@ -57,7 +56,7 @@ test('Armor model tabs and editable MTX3 tuples keep grouped resources', async (
   await expect(list).toHaveAttribute('data-count', '1')
 })
 
-test('Weapon mesh paired rows activate B-side fields and download standard 413 DAT', async ({ page }) => {
+test('Weapon mesh paired rows activate B-side fields and download GamekitData413 DAT', async ({ page }) => {
   test.setTimeout(240000)
   await open(page, 'weapongrp.dat', '1', 5887)
   await tab(page, 'Геометрия')
@@ -78,8 +77,8 @@ test('Weapon mesh paired rows activate B-side fields and download standard 413 D
   const download = await downloading
   expect(download.suggestedFilename()).toBe('weapongrp.dat')
   const saved = await readFile(await download.path())
-  expect(isLineage413(saved)).toBe(true)
-  const rows = readStructuredTable(await decodeLineage413(saved), 'weapongrp', t)
+  expect(isGamekit413(saved)).toBe(true)
+  const rows = readStructuredTable(await decodeGamekit413(saved), 'weapongrp', t)
   expect(rows).toHaveLength(5887)
   expect(rows[0].values.wpn_mesh).toEqual([
     ['GamekitWeapons.small_sword_m00_wp', 1],

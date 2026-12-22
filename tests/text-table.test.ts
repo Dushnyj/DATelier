@@ -1,7 +1,8 @@
+import { hasLocalDatFixtures } from './localFixture.ts'
+import { readLegacyGamekitFixture } from './legacyGamekitFixture.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { crc32 } from 'node:zlib'
 import { decodeGamekit413, decodeGamekit413WithProfile, encodeGamekit413 } from '../src/gamekit413.ts'
 import {
@@ -12,6 +13,8 @@ import {
   writeTextTable,
 } from '../src/textTable.ts'
 import { MAX_ROWS, MAX_TEXT } from '../src/model.ts'
+
+const fixtureTest = hasLocalDatFixtures ? test : test.skip
 
 const t = (_ru: string, en: string) => en
 const fixtures = [
@@ -74,31 +77,34 @@ const fixtures = [
 ] as const
 
 for (const [name, count, size, hash, profile] of fixtures) {
-  test(`${name}: legacy payload, every record reserialized identically, encrypted edit preserves untouched rows and CRC profile`, async () => {
-    const original = await readFile('public/originals/' + name)
-    const decoded = await decodeGamekit413WithProfile(original)
-    // Independently computed from the legacy Python decoder, including the exact trailer.
-    assert.equal(decoded.payload.length, size)
-    assert.equal(createHash('sha256').update(decoded.payload).digest('hex'), hash)
-    assert.equal(decoded.crcProfile, profile)
-    const rows = readTextTable(decoded.payload, t)
-    assert.equal(rows.length, count)
-    assert.deepEqual(writeTextTable(rows, t), decoded.payload)
-    assert.equal(rows.filter((row) => row.text === '').length, name.startsWith('npcstring') ? 2 : 0)
+  fixtureTest(
+    `${name}: legacy payload, every record reserialized identically, encrypted edit preserves untouched rows and CRC profile`,
+    async () => {
+      const original = await readLegacyGamekitFixture('fixtures/local/scryde-high-five/' + name)
+      const decoded = await decodeGamekit413WithProfile(original)
+      // Independently computed from the legacy Python decoder, including the exact trailer.
+      assert.equal(decoded.payload.length, size)
+      assert.equal(createHash('sha256').update(decoded.payload).digest('hex'), hash)
+      assert.equal(decoded.crcProfile, profile)
+      const rows = readTextTable(decoded.payload, t)
+      assert.equal(rows.length, count)
+      assert.deepEqual(writeTextTable(rows, t), decoded.payload)
+      assert.equal(rows.filter((row) => row.text === '').length, name.startsWith('npcstring') ? 2 : 0)
 
-    const edit = { ...rows[0], ...patchText(rows[0], rows[0].text + ' 🌙') }
-    const changed = [edit, ...rows.slice(1)]
-    const exported = Buffer.from(await encodeGamekit413(writeTextTable(changed, t), decoded.crcProfile))
-    // All envelopes, including legacy checksums, retain the actual Gamekit header; independently verify the CRC.
-    assert.equal(exported.subarray(0, 28).toString('utf16le'), 'GamekitData413')
-    assert.equal(
-      exported.readUInt32LE(exported.length - 8),
-      crc32(Buffer.concat([Buffer.from(profile, 'utf16le'), exported.subarray(28, -20)])),
-    )
-    const reopened = await decodeGamekit413WithProfile(exported)
-    assert.equal(reopened.crcProfile, profile)
-    assert.deepEqual(readTextTable(reopened.payload, t), changed)
-  })
+      const edit = { ...rows[0], ...patchText(rows[0], rows[0].text + ' 🌙') }
+      const changed = [edit, ...rows.slice(1)]
+      const exported = Buffer.from(await encodeGamekit413(writeTextTable(changed, t), decoded.crcProfile))
+      // All envelopes, including legacy checksums, retain the actual Gamekit header; independently verify the CRC.
+      assert.equal(exported.subarray(0, 28).toString('utf16le'), 'GamekitData413')
+      assert.equal(
+        exported.readUInt32LE(exported.length - 8),
+        crc32(Buffer.concat([Buffer.from(profile, 'utf16le'), exported.subarray(28, -20)])),
+      )
+      const reopened = await decodeGamekit413WithProfile(exported)
+      assert.equal(reopened.crcProfile, profile)
+      assert.deepEqual(readTextTable(reopened.payload, t), changed)
+    },
+  )
 }
 
 test('supports both ASCF modes and explicit terminators, encoding changes to Unicode only when necessary', () => {

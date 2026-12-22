@@ -1,3 +1,4 @@
+import { hasLocalDatFixtures } from './localFixture.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -25,6 +26,8 @@ import {
   presentStructuredDifferences,
   structuredGroups,
 } from '../src/structuredComparison.ts'
+
+const fixtureTest = hasLocalDatFixtures ? test : test.skip
 
 const t = (_ru: string, en: string) => en
 const sha = (payload: Uint8Array) => createHash('sha256').update(payload).digest('hex')
@@ -164,56 +167,59 @@ function editRows(profile: StructuredProfileId, rows: StructuredRow[]) {
 }
 
 for (const [profile, filename, count, size, hash] of fixtures) {
-  test(`${filename}: exact full standard payload, conditional edits, and encrypted export`, async () => {
-    const original = await readFile('public/originals/' + filename)
-    const payload = await decodeLineage413(original)
-    assert.ok(isLineage413(original))
-    assert.equal(payload.length, size)
-    assert.equal(sha(payload), hash)
-    assert.equal(getStructuredProfile(profile).filename, filename)
-    assert.ok(originalNames.includes(filename.toLowerCase()))
-    assert.equal(profileForFilename(filename.toUpperCase()), profile)
-    const doc = await parseDocument(filename, original, t)
-    assert.ok(isStructuredDocument(doc))
-    assert.equal(doc.profile, profile)
-    assert.equal(doc.container, 'Lineage2Ver413')
-    assert.equal(doc.crcProfile, undefined)
-    assert.equal(doc.rows.length, count)
-    assert.equal(new Set(doc.rows.map((row) => row.id)).size, count)
-    assert.deepEqual(writeStructuredTable(doc.rows, profile, t), payload)
-    assert.deepEqual(await makeDocument({ kind: 'structured', doc, rows: doc.rows }, 'dat', t), original)
+  fixtureTest(
+    `${filename}: exact full standard payload, conditional edits, and encrypted export`,
+    async () => {
+      const original = await readFile('fixtures/local/scryde-high-five/' + filename)
+      const payload = await decodeLineage413(original)
+      assert.ok(isLineage413(original))
+      assert.equal(payload.length, size)
+      assert.equal(sha(payload), hash)
+      assert.equal(getStructuredProfile(profile).filename, filename)
+      assert.ok(originalNames.includes(filename.toLowerCase()))
+      assert.equal(profileForFilename(filename.toUpperCase()), profile)
+      const doc = await parseDocument(filename, original, t)
+      assert.ok(isStructuredDocument(doc))
+      assert.equal(doc.profile, profile)
+      assert.equal(doc.container, 'Lineage2Ver413')
+      assert.equal(doc.crcProfile, undefined)
+      assert.equal(doc.rows.length, count)
+      assert.equal(new Set(doc.rows.map((row) => row.id)).size, count)
+      assert.deepEqual(writeStructuredTable(doc.rows, profile, t), payload)
+      assert.deepEqual(await makeDocument({ kind: 'structured', doc, rows: doc.rows }, 'dat', t), original)
 
-    const changed = editRows(profile, doc.rows)
-    const expected = writeStructuredTable(changed, profile, t)
-    assert.notEqual(sha(expected), sha(payload))
-    const dat = await makeDocument({ kind: 'structured', doc, rows: changed }, 'dat', t)
-    assert.ok(isLineage413(dat))
-    assert.deepEqual(await decodeLineage413(dat), expected)
-    const reopened = await parseDocument(filename, dat, t)
-    assert.ok(isStructuredDocument(reopened))
-    assert.equal(reopened.container, 'Lineage2Ver413')
-    assert.equal(reopened.crcProfile, undefined)
-    assert.deepEqual(reopened.rows, changed)
+      const changed = editRows(profile, doc.rows)
+      const expected = writeStructuredTable(changed, profile, t)
+      assert.notEqual(sha(expected), sha(payload))
+      const dat = await makeDocument({ kind: 'structured', doc, rows: changed }, 'dat', t)
+      assert.ok(isLineage413(dat))
+      assert.deepEqual(await decodeLineage413(dat), expected)
+      const reopened = await parseDocument(filename, dat, t)
+      assert.ok(isStructuredDocument(reopened))
+      assert.equal(reopened.container, 'Lineage2Ver413')
+      assert.equal(reopened.crcProfile, undefined)
+      assert.deepEqual(reopened.rows, changed)
 
-    const differences = diffStructured(doc.rows, changed, structuredGroups(profile), profile)
-    assert.equal(differences.length, profile === 'armorgrp' ? 1 : 2)
-    for (const diff of differences) assert.ok(presentStructuredDifferences(diff, profile, t).length)
-    assert.deepEqual(mergeStructured(doc.rows, differences, profile), changed)
+      const differences = diffStructured(doc.rows, changed, structuredGroups(profile), profile)
+      assert.equal(differences.length, profile === 'armorgrp' ? 1 : 2)
+      for (const diff of differences) assert.ok(presentStructuredDifferences(diff, profile, t).length)
+      assert.deepEqual(mergeStructured(doc.rows, differences, profile), changed)
 
-    // JSON/TSV must preserve the physical container and conditional absence,
-    // tuple members, UTF-16LE ASCF mode and bit-exact FLOAT32 values.
-    // Armor is the largest of these tables: test the full textual export too.
-    const sample = profile === 'armorgrp' ? changed : changed.filter((row, i) => row !== doc.rows[i])
-    for (const format of ['json', 'txt'] as const) {
-      const text = await makeDocument({ kind: 'structured', doc, rows: sample }, format, t)
-      const imported = await parseDocument(filename.replace(/\.dat$/i, '.' + format), text, t)
-      assert.ok(isStructuredDocument(imported))
-      assert.equal(imported.profile, profile)
-      assert.equal(imported.container, 'Lineage2Ver413')
-      assert.equal(imported.crcProfile, undefined)
-      assert.deepEqual(imported.rows, sample)
-    }
-  })
+      // JSON/TSV must preserve the physical container and conditional absence,
+      // tuple members, UTF-16LE ASCF mode and bit-exact FLOAT32 values.
+      // Armor is the largest of these tables: test the full textual export too.
+      const sample = profile === 'armorgrp' ? changed : changed.filter((row, i) => row !== doc.rows[i])
+      for (const format of ['json', 'txt'] as const) {
+        const text = await makeDocument({ kind: 'structured', doc, rows: sample }, format, t)
+        const imported = await parseDocument(filename.replace(/\.dat$/i, '.' + format), text, t)
+        assert.ok(isStructuredDocument(imported))
+        assert.equal(imported.profile, profile)
+        assert.equal(imported.container, 'Lineage2Ver413')
+        assert.equal(imported.crcProfile, undefined)
+        assert.deepEqual(imported.rows, sample)
+      }
+    },
+  )
 
   test(`${filename}: new document uses the standard container`, async () => {
     const doc = createDocument(filename, profile)

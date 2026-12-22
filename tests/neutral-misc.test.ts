@@ -1,6 +1,7 @@
+import { hasLocalDatFixtures } from './localFixture.ts'
+import { readLegacyGamekitFixture } from './legacyGamekitFixture.ts'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { decodeGamekit413WithProfile } from '../src/gamekit413.ts'
 import { createDocument, isStructuredDocument, makeDocument, parseDocument } from '../src/documents.ts'
@@ -13,6 +14,8 @@ import {
 import type { StructuredRow } from '../src/structuredTable.ts'
 import type { StructuredProfileId, StructuredValue } from '../src/structuredProfiles.ts'
 import { neutralMiscProfiles } from '../src/neutralMiscProfiles.ts'
+
+const fixtureTest = hasLocalDatFixtures ? test : test.skip
 
 const t = (_ru: string, en: string) => en
 
@@ -64,13 +67,15 @@ function editedRow(profile: MiscId, row: StructuredRow) {
 
 for (const [profile, count, size, hash] of fixtures) {
   const schema = neutralMiscProfiles[profile]
-  test(
+  fixtureTest(
     schema.filename + ': exact binary preservation, edited encrypted export, and project formats',
     async () => {
       assert.equal(profileForFilename(schema.filename), profile)
       assert.equal(profileForFilename(schema.filename.toUpperCase()), profile)
       assert.ok(originalNames.some((name) => name.toLowerCase() === schema.filename.toLowerCase()))
-      const source = new Uint8Array(await readFile('public/originals/' + schema.filename))
+      const source = new Uint8Array(
+        await readLegacyGamekitFixture('fixtures/local/scryde-high-five/' + schema.filename),
+      )
       const { payload, crcProfile } = await decodeGamekit413WithProfile(source)
       assert.equal(crcProfile, schema.crcProfile)
       assert.equal(payload.length, size)
@@ -132,23 +137,26 @@ test('uncounted tables preserve fixed row count and virtual positional identity'
   }
 })
 
-test('TransformData keeps both original records sharing id/bin; each exact triple is distinct', async () => {
-  const doc = await parseDocument(
-    'transformdata.dat',
-    await readFile('public/originals/transformdata.dat'),
-    t,
-  )
-  assert.ok(isStructuredDocument(doc))
-  const matches = doc.rows.filter((row) => row.values.id === 20001)
-  assert.deepEqual(matches.map((r) => r.id).sort(), [
-    '20001:0:131',
-    '20001:0:138',
-    '20001:1:131',
-    '20001:1:138',
-  ])
-  const a = matches[0]
-  const modified = editedRow('transformdata', a)
-  const rows = doc.rows.map((r) => (r.id === a.id ? modified : r))
-  const output = writeStructuredTable(rows, 'transformdata' as StructuredProfileId, t)
-  assert.deepEqual(readStructuredTable(output, 'transformdata' as StructuredProfileId, t), rows)
-})
+fixtureTest(
+  'TransformData keeps both original records sharing id/bin; each exact triple is distinct',
+  async () => {
+    const doc = await parseDocument(
+      'transformdata.dat',
+      await readLegacyGamekitFixture('fixtures/local/scryde-high-five/transformdata.dat'),
+      t,
+    )
+    assert.ok(isStructuredDocument(doc))
+    const matches = doc.rows.filter((row) => row.values.id === 20001)
+    assert.deepEqual(matches.map((r) => r.id).sort(), [
+      '20001:0:131',
+      '20001:0:138',
+      '20001:1:131',
+      '20001:1:138',
+    ])
+    const a = matches[0]
+    const modified = editedRow('transformdata', a)
+    const rows = doc.rows.map((r) => (r.id === a.id ? modified : r))
+    const output = writeStructuredTable(rows, 'transformdata' as StructuredProfileId, t)
+    assert.deepEqual(readStructuredTable(output, 'transformdata' as StructuredProfileId, t), rows)
+  },
+)

@@ -1,9 +1,11 @@
+import { hasLocalDatFixtures } from './localFixture.ts'
+import { readLegacyGamekitFixture } from './legacyGamekitFixture.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { createDocument, isStructuredDocument, makeDocument, parseDocument } from '../src/documents.ts'
 import { decodeGamekit413WithProfile } from '../src/gamekit413.ts'
+import { decodeDatContainer } from '../src/datContainer.ts'
 import { originalNames, profileForFilename } from '../src/profiles.ts'
 import {
   createStructuredRow,
@@ -14,6 +16,8 @@ import {
 } from '../src/structuredTable.ts'
 import { getStructuredProfile } from '../src/structuredProfiles.ts'
 import { diffStructured, mergeStructured, structuredGroups } from '../src/structuredComparison.ts'
+
+const fixtureTest = hasLocalDatFixtures ? test : test.skip
 
 const t = (_ru: string, en: string) => en
 const profile = 'optiondata_client'
@@ -51,66 +55,69 @@ test('OptionData_Client is a registered file family, not a bare optiondata filen
 })
 
 for (const [language, payloadLength, payloadHash] of fixtures) {
-  test(`OptionData_Client ${language.toUpperCase()}: 61,198 unique IDs, all six fields and exact original bytes`, async () => {
-    const filename = `${profile}-${language}.dat`
-    const original = await readFile(`public/originals/${filename}`)
-    const { payload, crcProfile } = await decodeGamekit413WithProfile(original)
-    assert.equal(crcProfile, 'GamekitData413')
-    assert.equal(payload.length, payloadLength)
-    assert.equal(createHash('sha256').update(payload).digest('hex'), payloadHash)
-    const doc = await parseDocument(filename.toUpperCase(), original, t)
-    assert.ok(isStructuredDocument(doc))
-    assert.equal(doc.profile, profile)
-    assert.equal(doc.crcProfile, crcProfile)
-    assert.equal(doc.rows.length, 61198)
-    assert.equal(new Set(doc.rows.map((r) => r.id)).size, doc.rows.length)
-    assert.deepEqual(doc.rows[0], {
-      id: '1',
-      values: {
-        id: 1,
-        level: 1,
-        var_of_level: 1,
-        effect1_desc:
-          language === 'e' ? ascf('P. Def. increases by 15.45.', 'a') : ascf('Физ. Защ. +15,45'),
-        effect2_desc: empty,
-        effect3_desc: empty,
-      },
-    })
-    assert.deepEqual(doc.rows.at(-1), {
-      id: '61201',
-      values: {
-        id: 61201,
-        level: 2000,
-        var_of_level: 2,
-        effect1_desc: ascf(
-          language === 'e' ? 'M. Critical Chance increases by 1.5%.' : 'Шанс Крит. Атк. магией +1,5%',
-        ),
-        effect2_desc: empty,
-        effect3_desc: empty,
-      },
-    })
-    const third = doc.rows.find((row) => row.id === (language === 'e' ? '24973' : '24970'))!
-    assert.ok(third)
-    assert.deepEqual(
-      third.values.effect3_desc,
-      language === 'e'
-        ? ascf('Increases Critical Damage by 41.3 and Magical Crit\\nical Rate by 2.', 'a')
-        : ascf('Скорость +7'),
-    )
-    assert.deepEqual(writeStructuredTable(doc.rows, profile, t), payload)
-    assert.deepEqual(await makeDocument({ kind: 'structured', doc, rows: doc.rows }, 'dat', t), original)
+  fixtureTest(
+    `OptionData_Client ${language.toUpperCase()}: 61,198 unique IDs, all six fields and exact original bytes`,
+    async () => {
+      const filename = `${profile}-${language}.dat`
+      const original = await readLegacyGamekitFixture(`fixtures/local/scryde-high-five/${filename}`)
+      const { payload, crcProfile } = await decodeGamekit413WithProfile(original)
+      assert.equal(crcProfile, 'GamekitData413')
+      assert.equal(payload.length, payloadLength)
+      assert.equal(createHash('sha256').update(payload).digest('hex'), payloadHash)
+      const doc = await parseDocument(filename.toUpperCase(), original, t)
+      assert.ok(isStructuredDocument(doc))
+      assert.equal(doc.profile, profile)
+      assert.equal(doc.crcProfile, crcProfile)
+      assert.equal(doc.rows.length, 61198)
+      assert.equal(new Set(doc.rows.map((r) => r.id)).size, doc.rows.length)
+      assert.deepEqual(doc.rows[0], {
+        id: '1',
+        values: {
+          id: 1,
+          level: 1,
+          var_of_level: 1,
+          effect1_desc:
+            language === 'e' ? ascf('P. Def. increases by 15.45.', 'a') : ascf('Физ. Защ. +15,45'),
+          effect2_desc: empty,
+          effect3_desc: empty,
+        },
+      })
+      assert.deepEqual(doc.rows.at(-1), {
+        id: '61201',
+        values: {
+          id: 61201,
+          level: 2000,
+          var_of_level: 2,
+          effect1_desc: ascf(
+            language === 'e' ? 'M. Critical Chance increases by 1.5%.' : 'Шанс Крит. Атк. магией +1,5%',
+          ),
+          effect2_desc: empty,
+          effect3_desc: empty,
+        },
+      })
+      const third = doc.rows.find((row) => row.id === (language === 'e' ? '24973' : '24970'))!
+      assert.ok(third)
+      assert.deepEqual(
+        third.values.effect3_desc,
+        language === 'e'
+          ? ascf('Increases Critical Damage by 41.3 and Magical Crit\\nical Rate by 2.', 'a')
+          : ascf('Скорость +7'),
+      )
+      assert.deepEqual(writeStructuredTable(doc.rows, profile, t), payload)
+      assert.deepEqual(await makeDocument({ kind: 'structured', doc, rows: doc.rows }, 'dat', t), original)
 
-    // Both project exports can contain the real full document; import depends on
-    // the embedded profile even when the user has renamed the .JSON/.TSV file.
-    for (const format of ['json', 'txt'] as const) {
-      const saved = await makeDocument({ kind: 'structured', doc, rows: doc.rows }, format, t)
-      const reopened = await parseDocument(`backup.${format}`, saved, t)
-      assert.ok(isStructuredDocument(reopened))
-      assert.equal(reopened.profile, profile)
-      assert.equal(reopened.crcProfile, crcProfile)
-      assert.deepEqual(reopened.rows, doc.rows)
-    }
-  })
+      // Both project exports can contain the real full document; import depends on
+      // the embedded profile even when the user has renamed the .JSON/.TSV file.
+      for (const format of ['json', 'txt'] as const) {
+        const saved = await makeDocument({ kind: 'structured', doc, rows: doc.rows }, format, t)
+        const reopened = await parseDocument(`backup.${format}`, saved, t)
+        assert.ok(isStructuredDocument(reopened))
+        assert.equal(reopened.profile, profile)
+        assert.equal(reopened.crcProfile, crcProfile)
+        assert.deepEqual(reopened.rows, doc.rows)
+      }
+    },
+  )
 }
 
 test('OptionData_Client edits preserve independent numeric fields and all three ASCF values on DAT export', async () => {
@@ -134,8 +141,9 @@ test('OptionData_Client edits preserve independent numeric fields and all three 
   assert.throws(() => validateStructuredRows([first, other], profile, t), /duplicate/i)
 
   const encoded = await makeDocument({ kind: 'structured', doc, rows: merged }, 'dat', t)
-  const decoded = await decodeGamekit413WithProfile(encoded)
-  assert.equal(decoded.crcProfile, 'GamekitData413')
+  const decoded = await decodeDatContainer(encoded)
+  assert.equal(decoded.container, 'Lineage2Ver413')
+  assert.equal(decoded.crcProfile, undefined)
   assert.deepEqual(readStructuredTable(decoded.payload, profile, t), merged)
   const renamed = await parseDocument('backup.dat', encoded, t, profile)
   assert.ok(isStructuredDocument(renamed))

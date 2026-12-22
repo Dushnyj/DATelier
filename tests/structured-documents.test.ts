@@ -1,7 +1,8 @@
+import { hasLocalDatFixtures } from './localFixture.ts'
+import { readLegacyGamekitFixture } from './legacyGamekitFixture.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
 import {
   createDocument,
   parseDocument,
@@ -14,6 +15,8 @@ import { profileForFilename, originalNames } from '../src/profiles.ts'
 import { session, workspaceReducer, snapshot, unsaved } from '../src/Workspace.ts'
 import { decodeGamekit413WithProfile } from '../src/gamekit413.ts'
 import { readStructuredTable, createStructuredRow } from '../src/structuredTable.ts'
+
+const fixtureTest = hasLocalDatFixtures ? test : test.skip
 const t = (_ru: string, en: string) => en
 
 test('registry routes four structured EN/RU families and exposes the supported originals', () => {
@@ -39,7 +42,8 @@ test('structured documents round-trip typed compound keys and exact values throu
     const parsed = await parseDocument('skillname-e-edited.' + format, bytes, t)
     assert.ok(isStructuredDocument(parsed))
     assert.equal(parsed.profile, 'skillname')
-    assert.equal(parsed.crcProfile, 'GamekitData413')
+    assert.equal(parsed.container, 'Lineage2Ver413')
+    assert.equal(parsed.crcProfile, undefined)
     assert.deepEqual(parsed.rows, rows)
   }
   const bytes = await makeDocument({ kind: 'structured', doc, rows }, 'dat', t)
@@ -78,9 +82,9 @@ test('history and immutable source snapshots retain compound identity', () => {
   assert.equal(state.sessions[0].history.rows.length, 1)
   assert.deepEqual(right.history.rows, rows)
 })
-test(
+fixtureTest(
   'real structured payloads route to correct schema with all rows and exact original export',
-  { skip: !existsSync('public/originals/npcname-e.dat') },
+  { skip: !existsSync('fixtures/local/scryde-high-five/npcname-e.dat') },
   async () => {
     for (const [profile, count] of [
       ['npcname', 11503],
@@ -90,7 +94,7 @@ test(
     ] as const) {
       for (const l of ['e', 'ru']) {
         const name = profile + '-' + l + '.dat'
-        const bytes = await readFile('public/originals/' + name)
+        const bytes = await readLegacyGamekitFixture('fixtures/local/scryde-high-five/' + name)
         const doc = await parseDocument(name, bytes, t)
         assert.ok(isStructuredDocument(doc))
         assert.equal(doc.rows.length, count)

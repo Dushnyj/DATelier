@@ -1,7 +1,8 @@
+import { hasLocalDatFixtures } from './localFixture.ts'
+import { readLegacyGamekitFixture } from './legacyGamekitFixture.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
 import {
   createDocument,
   isStructuredDocument,
@@ -26,6 +27,8 @@ import { decodeGamekit413WithProfile } from '../src/gamekit413.ts'
 import { diffStructured, mergeStructured, structuredGroups } from '../src/structuredComparison.ts'
 import { session, workspaceReducer, snapshot, unsaved } from '../src/Workspace.ts'
 
+const fixtureTest = hasLocalDatFixtures ? test : test.skip
+
 const t = (_ru: string, en: string) => en
 const fixtures = [
   ['huntingzone', 290, 'GamekitData413'],
@@ -34,10 +37,10 @@ const fixtures = [
   ['commandname', 174, 'Lineage2Ver413'],
 ] as const
 
-test('registry exposes exactly 78 supported originals and correct CRC defaults for new profiles', () => {
+test('registry exposes exactly 78 supported originals and the standard default container', () => {
   assert.equal(originalNames.length, 78)
   assert.equal(new Set(originalNames).size, 78)
-  for (const [profile, , crc] of fixtures)
+  for (const [profile] of fixtures)
     for (const lang of ['e', 'ru']) {
       const name = profile + '-' + lang + '.dat'
       assert.equal(profileForFilename(name.toUpperCase()), profile)
@@ -45,18 +48,19 @@ test('registry exposes exactly 78 supported originals and correct CRC defaults f
       const doc = createDocument(name, profile as StructuredProfileId)
       assert.ok(isStructuredDocument(doc))
       assert.equal(doc.profile, profile)
-      assert.equal(doc.crcProfile, crc)
+      assert.equal(doc.container, 'Lineage2Ver413')
+      assert.equal(doc.crcProfile, undefined)
     }
 })
 
 for (const [profile, count, crc] of fixtures)
   for (const lang of ['e', 'ru']) {
     const name = profile + '-' + lang + '.dat'
-    test(
+    fixtureTest(
       name + ': common document routes preserve actual typed fields, keys, encrypted DAT, JSON and TSV',
-      { skip: !existsSync('public/originals/' + name) },
+      { skip: !existsSync('fixtures/local/scryde-high-five/' + name) },
       async () => {
-        const bytes = await readFile('public/originals/' + name)
+        const bytes = await readLegacyGamekitFixture('fixtures/local/scryde-high-five/' + name)
         const doc = await parseDocument(name, bytes, t)
         assert.ok(isStructuredDocument(doc))
         assert.equal(doc.profile, profile)

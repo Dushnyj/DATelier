@@ -1,6 +1,7 @@
+import { fixtureBytes, chooseScrydeFixture } from './browserFixture.ts'
 import { test, expect, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
-import { decodeGamekit413WithProfile } from '../src/gamekit413.ts'
+import { decodeDatContainer } from '../src/datContainer.ts'
 import { readStructuredTable, structuredText } from '../src/structuredTable.ts'
 
 const t = (_ru: string, en: string) => en
@@ -22,12 +23,9 @@ async function checkSingleton(page: Page) {
 
 async function selectCatalog(page: Page, name: string) {
   await page.goto('./')
-  // Keep the actual initial EULA-e.dat spelling, not a case-insensitive
-  // filesystem shortcut. This exercises the published asset URL as well.
   const item = page.locator('button.catalogGrid').filter({ hasText: name })
   await expect(item).toBeVisible()
   await item.click()
-  await expect(page.getByText('Оригинал из каталога проверен')).toBeVisible()
 }
 
 async function downloadRows(page: Page) {
@@ -37,22 +35,22 @@ async function downloadRows(page: Page) {
   const pending = page.waitForEvent('download', { timeout: 15000 })
   await dialog.getByRole('button', { name: 'Скачать', exact: true }).click()
   const file = await pending
-  const { payload, crcProfile } = await decodeGamekit413WithProfile(await readFile(await file.path()))
+  const { payload, container, crcProfile } = await decodeDatContainer(await readFile(await file.path()))
+  expect(container).toBe('GamekitData413')
   expect(crcProfile).toBe('GamekitData413')
   return readStructuredTable(payload, 'eula', t)
 }
 
 for (const name of ['EULA-e.dat', 'eula-ru.dat']) {
   test(
-    name +
-      ': singleton editor opens exact catalog asset, retains CRLF and exports only the edited agreement',
+    name + ': singleton editor opens exact local DAT, retains CRLF and exports only the edited agreement',
     async ({ page }) => {
-      const { payload } = await decodeGamekit413WithProfile(await readFile('public/originals/' + name))
+      const { payload } = await decodeDatContainer(fixtureBytes(name))
       const rows = readStructuredTable(payload, 'eula', t)
       const before = structuredText(rows[0].values.eula)
       const normalized = before.replace(/\r\n?/g, '\n')
-      await selectCatalog(page, name)
-      await button(page, 'Редактировать оригинал').click()
+      await page.goto('./')
+      await chooseScrydeFixture(page, name)
       await checkSingleton(page)
       await expect(agreement(page)).toHaveValue(normalized)
       const suffix = '\nПроверка DATelier\n'
@@ -99,14 +97,12 @@ test('new EULA creates one editable agreement and cannot be added to, duplicated
 test('EULA comparison identifies the document and transfers the English agreement without adding records', async ({
   page,
 }) => {
-  const { payload } = await decodeGamekit413WithProfile(await readFile('public/originals/EULA-e.dat'))
+  const { payload } = await decodeDatContainer(fixtureBytes('EULA-e.dat'))
   const source = readStructuredTable(payload, 'eula', t)
-  await selectCatalog(page, 'eula-ru.dat')
-  await button(page, 'Редактировать оригинал').click()
+  await page.goto('./')
+  await chooseScrydeFixture(page, 'eula-ru.dat')
   await button(page, 'Сравнить').click()
-  const chooser = page.waitForEvent('filechooser')
-  await button(page, 'Открыть второй файл').click()
-  await (await chooser).setFiles('public/originals/EULA-e.dat')
+  await chooseScrydeFixture(page, 'EULA-e.dat', 'Открыть второй файл')
   await expect(page.locator('.compare-list-head .compare-id-column')).toHaveText('Документ')
   const row = page.locator('.compare-row[data-id="1"]')
   await expect(row.locator('.compare-id-column')).toHaveText('EULA')

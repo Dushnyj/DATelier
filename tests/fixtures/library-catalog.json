@@ -1,0 +1,470 @@
+[
+  {
+    "name": "actionname-e.dat",
+    "bytes": 11056,
+    "tag": "Lineage2Ver413",
+    "sha256": "e0a811ebf14d4e310359717a7b6857ef801334af9036de991d746449a07d9427"
+  },
+  {
+    "name": "actionname-ru.dat",
+    "bytes": 12720,
+    "tag": "Lineage2Ver413",
+    "sha256": "15dd44416af6c35ddd9edc4d31005a896cf5e801fc18b73e42499090f4288bad"
+  },
+  {
+    "name": "additionaleffect.dat",
+    "bytes": 1840,
+    "tag": "Lineage2Ver413",
+    "sha256": "8356f49600eeac834064878647fa1f5c47f774c9b625e116c19c38c7b3f17f67"
+  },
+  {
+    "name": "AdditionalItemgrp.dat",
+    "bytes": 47408,
+    "tag": "Lineage2Ver413",
+    "sha256": "04157a394762113d03e4886f832244e647d181666a21972bc62a7235ea43ce58"
+  },
+  {
+    "name": "armorgrp.dat",
+    "bytes": 882352,
+    "tag": "Lineage2Ver413",
+    "sha256": "a345c7dde3ceca5763e78ce26ca9be1a34d43bd6639c286e593fafda54569192"
+  },
+  {
+    "name": "castlename-e.dat",
+    "bytes": 1968,
+    "tag": "Lineage2Ver413",
+    "sha256": "f6659bd96a29f9e917e9c2470fc7b35e157045b1c8d4d09aca12b68a33819540"
+  },
+  {
+    "name": "castlename-ru.dat",
+    "bytes": 1968,
+    "tag": "Lineage2Ver413",
+    "sha256": "f6659bd96a29f9e917e9c2470fc7b35e157045b1c8d4d09aca12b68a33819540"
+  },
+  {
+    "name": "charcreategrp.dat",
+    "bytes": 560,
+    "tag": "Lineage2Ver413",
+    "sha256": "6029ce524e5eae8641ac71947b0ff5e91c388a0e3ef0d3d71be21c8b4f1012b1"
+  },
+  {
+    "name": "chargrp.dat",
+    "bytes": 8368,
+    "tag": "Lineage2Ver413",
+    "sha256": "f391905d981ae9333fabd63b0a7c0476e10f038d9aa2c11f133c15783dbb6f59"
+  },
+  {
+    "name": "classinfo-e.dat",
+    "bytes": 2352,
+    "tag": "Lineage2Ver413",
+    "sha256": "e58bf46ff0fdfd1e606a9851016f5cc12edfc925248060db271dffbfbde2e66e"
+  },
+  {
+    "name": "classinfo-ru.dat",
+    "bytes": 2992,
+    "tag": "Lineage2Ver413",
+    "sha256": "2d87b55dc75da8eec4ff050d9d8095b93cc9cdfd7ac4551cf50187cd3b727716"
+  },
+  {
+    "name": "commandname-e.dat",
+    "bytes": 1712,
+    "tag": "Lineage2Ver413",
+    "sha256": "d0610c96340103932ccd92d650b8032b34aa497cc15cb84d2ab435ea9887300d"
+  },
+  {
+    "name": "commandname-ru.dat",
+    "bytes": 1712,
+    "tag": "Lineage2Ver413",
+    "sha256": "d0610c96340103932ccd92d650b8032b34aa497cc15cb84d2ab435ea9887300d"
+  },
+  {
+    "name": "creditgrp-e.dat",
+    "bytes": 944,
+    "tag": "Lineage2Ver413",
+    "sha256": "79dbacc77bcc8fcede10e3f38c3151e088ae5b313d10ece86476be674fc151d3"
+  },
+  {
+    "name": "creditgrp-ru.dat",
+    "bytes": 944,
+    "tag": "Lineage2Ver413",
+    "sha256": "79dbacc77bcc8fcede10e3f38c3151e088ae5b313d10ece86476be674fc151d3"
+  },
+  {
+    "name": "EnterEventgrp.dat",
+    "bytes": 6704,
+    "tag": "Lineage2Ver413",
+    "sha256": "76dd9b6c62eb72f75e134e5ca77a646062045381692b1e14a5ef7e0831ded87d"
+  },
+  {
+    "name": "etcitemgrp.dat",
+    "bytes": 193072,
+    "tag": "Lineage2Ver413",
+    "sha256": "0d71b7bcad04f1f7922b79c2a4a47e62bbd09485b9a76ad09601cc2b13bbae79"
+  },
+  {
+    "name": "EULA-e.dat",
+    "bytes": 944,
+    "tag": "Lineage2Ver413",
+    "sha256": "069ccaa0c6b3174485cacf667159d7305d9c99b6251ec1a7afc1e427c055c5f0"
+  },
+  {
+    "name": "eula-ru.dat",
+    "bytes": 1072,
+    "tag": "Lineage2Ver413",
+    "sha256": "79770c6dddb1767302fe6580033f0dd219ea1d7f3774479a7d5c507bf976b196"
+  },
+  {
+    "name": "exceptionminimapdata.dat",
+    "bytes": 816,
+    "tag": "Lineage2Ver413",
+    "sha256": "1ed30acdf6a2333895589e2fb73edcd70b5f5c7d1e8b2d76d644101f38f1432a"
+  },
+  {
+    "name": "gametip-e.dat",
+    "bytes": 17712,
+    "tag": "Lineage2Ver413",
+    "sha256": "a157fe7b29b77af37b2dc63420937f0b3499498d714bb68de9f8095675421df5"
+  },
+  {
+    "name": "gametip-ru.dat",
+    "bytes": 20912,
+    "tag": "Lineage2Ver413",
+    "sha256": "a2f3770b43294d6de127dac8ea500c2d8233eb2c850c49e9ee7b6aa0cbfc7d72"
+  },
+  {
+    "name": "goodsicon.dat",
+    "bytes": 176,
+    "tag": "Lineage2Ver413",
+    "sha256": "e1d14c1b492273932f868cd3ef19e7c227c4b05e5e82c2600fac92d9b75c36c6"
+  },
+  {
+    "name": "Hairaccessorylocgrp.dat",
+    "bytes": 5296,
+    "tag": "Lineage2Ver413",
+    "sha256": "faa29e38ed3ea494fa446c4ff5294ad0d60533856902d765c95deb89dd8ed4d7"
+  },
+  {
+    "name": "hennagrp-e.dat",
+    "bytes": 2480,
+    "tag": "Lineage2Ver413",
+    "sha256": "a5dd16dcea553072ae12e925a9ec7bb0ed65a57a3434c3e691073f3c2bf8e77d"
+  },
+  {
+    "name": "hennagrp-ru.dat",
+    "bytes": 2480,
+    "tag": "Lineage2Ver413",
+    "sha256": "a5dd16dcea553072ae12e925a9ec7bb0ed65a57a3434c3e691073f3c2bf8e77d"
+  },
+  {
+    "name": "huntingzone-e.dat",
+    "bytes": 7088,
+    "tag": "Lineage2Ver413",
+    "sha256": "242825912ce11a774b959c952c497a576bab7fb1a5235c57e702c38f4cac1446"
+  },
+  {
+    "name": "huntingzone-ru.dat",
+    "bytes": 7088,
+    "tag": "Lineage2Ver413",
+    "sha256": "242825912ce11a774b959c952c497a576bab7fb1a5235c57e702c38f4cac1446"
+  },
+  {
+    "name": "instantzonedata-e.dat",
+    "bytes": 1584,
+    "tag": "Lineage2Ver413",
+    "sha256": "c223481fbb1ddd9f6ba3515d2a57baac2c5528ea157c64629d83b9e6d64fe863"
+  },
+  {
+    "name": "instantzonedata-ru.dat",
+    "bytes": 1584,
+    "tag": "Lineage2Ver413",
+    "sha256": "c223481fbb1ddd9f6ba3515d2a57baac2c5528ea157c64629d83b9e6d64fe863"
+  },
+  {
+    "name": "itemname-e.dat",
+    "bytes": 751280,
+    "tag": "Lineage2Ver413",
+    "sha256": "54445ea2a738a3d5fbdb57a7a03e3ee5395b99ddddadb49bac793b25d1eda73e"
+  },
+  {
+    "name": "itemname-ru.dat",
+    "bytes": 868144,
+    "tag": "Lineage2Ver413",
+    "sha256": "045eb2695470e9e5633d50fdb070a9134ca67eee32306c41bab26ddfe0397eec"
+  },
+  {
+    "name": "logongrp.dat",
+    "bytes": 176,
+    "tag": "Lineage2Ver413",
+    "sha256": "0c88d4b7088665deda90e7a36fb21eb10f5678a0a3ba9fc8054a6d3fd798bda7"
+  },
+  {
+    "name": "mantleexception.dat",
+    "bytes": 1072,
+    "tag": "Lineage2Ver413",
+    "sha256": "f967f6e809dbfdc466597bdb1a6a21408ba9876de796cd56b779181d139e5761"
+  },
+  {
+    "name": "mobskillanimgrp.dat",
+    "bytes": 131376,
+    "tag": "Lineage2Ver413",
+    "sha256": "469c9e6d0536c2a3b20de782d243db755462e2742d5466ad46e67d5ebe2fc7d6"
+  },
+  {
+    "name": "musicinfo.dat",
+    "bytes": 5552,
+    "tag": "Lineage2Ver413",
+    "sha256": "18c20d59f59275b2e9b296641eed78c2f14a08c9d183ef6841b636cac4ecd62c"
+  },
+  {
+    "name": "Npcgrp.dat",
+    "bytes": 490672,
+    "tag": "Lineage2Ver413",
+    "sha256": "734524bfbdb6f4125d8ec51ef4bde8b8ee6a9fb2d263c4e4e58ab68d212b5e7d"
+  },
+  {
+    "name": "npcname-e.dat",
+    "bytes": 91440,
+    "tag": "Lineage2Ver413",
+    "sha256": "dd94420cee9a695d1a078f876bac8dab6b54dc0eda83e8267229fa1a6d70f753"
+  },
+  {
+    "name": "npcname-ru.dat",
+    "bytes": 93232,
+    "tag": "Lineage2Ver413",
+    "sha256": "f9ecf94936635be5b9759444fd1f593912b26eb06e7849511595f824d43fa20f"
+  },
+  {
+    "name": "npcstring-e.dat",
+    "bytes": 110768,
+    "tag": "Lineage2Ver413",
+    "sha256": "43e84d57fe93ce3c2adf858c73bc2482a1d380946b675bf775f8367d7cd1e8aa"
+  },
+  {
+    "name": "npcstring-ru.dat",
+    "bytes": 128304,
+    "tag": "Lineage2Ver413",
+    "sha256": "11b9a3b561d531e67ce5c18caf44270261853b75c3d295eec7586b212757dd02"
+  },
+  {
+    "name": "obscene-e.dat",
+    "bytes": 176,
+    "tag": "Lineage2Ver413",
+    "sha256": "05337ccfb80e2d32e8d5f01e86821945606d4dc04d993fb2c145dcaf8c5c2643"
+  },
+  {
+    "name": "obscene-ru.dat",
+    "bytes": 176,
+    "tag": "Lineage2Ver413",
+    "sha256": "05337ccfb80e2d32e8d5f01e86821945606d4dc04d993fb2c145dcaf8c5c2643"
+  },
+  {
+    "name": "optiondata_client-e.dat",
+    "bytes": 488496,
+    "tag": "Lineage2Ver413",
+    "sha256": "40c080f077d2f2405f2bf3bf7633ac54ffe08750e92916c2738c1ff01babdc46"
+  },
+  {
+    "name": "optiondata_client-ru.dat",
+    "bytes": 488880,
+    "tag": "Lineage2Ver413",
+    "sha256": "dd5dcc272cf4992af1e5870156c00ac5dc344edc2f2d1631a0d70b4102dd43db"
+  },
+  {
+    "name": "posteffectdata.dat",
+    "bytes": 304,
+    "tag": "Lineage2Ver413",
+    "sha256": "83ca8dc9c3d2702c72262eaedbc9283d493f585208ab2ce7214d223eaedfff8b"
+  },
+  {
+    "name": "productname-e.dat",
+    "bytes": 15152,
+    "tag": "Lineage2Ver413",
+    "sha256": "61dba9f8ffe134af38c768fd0a6581728281e88c87b836c75d85c3750406dc6a"
+  },
+  {
+    "name": "productname-ru.dat",
+    "bytes": 15152,
+    "tag": "Lineage2Ver413",
+    "sha256": "61dba9f8ffe134af38c768fd0a6581728281e88c87b836c75d85c3750406dc6a"
+  },
+  {
+    "name": "questname-e.dat",
+    "bytes": 314032,
+    "tag": "Lineage2Ver413",
+    "sha256": "8c8defb65f1646ae63aba269aa622b6e4b599fb340e3bcb2fe9eb875cb5ac658"
+  },
+  {
+    "name": "questname-ru.dat",
+    "bytes": 358704,
+    "tag": "Lineage2Ver413",
+    "sha256": "ec7bfec222d9bbdbc711392f32f7ff2012903a483f572c7dedd470be0fa3eef6"
+  },
+  {
+    "name": "raiddata-e.dat",
+    "bytes": 33456,
+    "tag": "Lineage2Ver413",
+    "sha256": "9d371d0f09604e593bbb8a6156aaa5f3aa768de2d560e86acff93b2652f81bff"
+  },
+  {
+    "name": "raiddata-ru.dat",
+    "bytes": 33456,
+    "tag": "Lineage2Ver413",
+    "sha256": "9d371d0f09604e593bbb8a6156aaa5f3aa768de2d560e86acff93b2652f81bff"
+  },
+  {
+    "name": "Recipe-c.dat",
+    "bytes": 28848,
+    "tag": "Lineage2Ver413",
+    "sha256": "9f2af02e7b08e8291d179f9f626a513227923c1daee9e46d65d93e307513a443"
+  },
+  {
+    "name": "ridedata.dat",
+    "bytes": 2096,
+    "tag": "Lineage2Ver413",
+    "sha256": "726910b1d338398ae9dc9abe08e2fdcbf3abe1c679dd4b0b068e73cfebf75ee1"
+  },
+  {
+    "name": "sceneplayerdata.dat",
+    "bytes": 688,
+    "tag": "Lineage2Ver413",
+    "sha256": "8b723846ce37f0af179dae8f2dc7ca87b0f7ba2b186f4730d0e4d86768e9def1"
+  },
+  {
+    "name": "servername-e.dat",
+    "bytes": 688,
+    "tag": "Lineage2Ver413",
+    "sha256": "6ec4b80a96ccb3b7211f1413aa4cca906d7c1e48941792e4057b62618d9e35bc"
+  },
+  {
+    "name": "servername-ru.dat",
+    "bytes": 688,
+    "tag": "Lineage2Ver413",
+    "sha256": "3810bcea0c647c6eacd14afb27919dd59e07ddddd93e77bb87bbf00fe23aa113"
+  },
+  {
+    "name": "shortcutalias.dat",
+    "bytes": 2736,
+    "tag": "Lineage2Ver413",
+    "sha256": "e2bf5c7227d77db9a9d10e68986984fe0c022b613104def18ca948d3a874f4d5"
+  },
+  {
+    "name": "skillgrp.dat",
+    "bytes": 442416,
+    "tag": "Lineage2Ver413",
+    "sha256": "10fec585de0032f99b52365e1a1c5d9e5211012f80f04113d32c80c1b403471f"
+  },
+  {
+    "name": "skillname-e.dat",
+    "bytes": 890672,
+    "tag": "Lineage2Ver413",
+    "sha256": "898f9b3ce81d323cc5e40ea7c0ba3fb3d89321daf2a454f3412566e0e67795c1"
+  },
+  {
+    "name": "skillname-ru.dat",
+    "bytes": 1077168,
+    "tag": "Lineage2Ver413",
+    "sha256": "3cf642a507161a9e29639fddec3bb9b815d193e453969ac24e38653a7c05fb48"
+  },
+  {
+    "name": "skillsoundgrp.dat",
+    "bytes": 127792,
+    "tag": "Lineage2Ver413",
+    "sha256": "0ebfec9c7a6fe001c5944de85ba8205a0e0f65f6eb99fd2415bfbecaf402085c"
+  },
+  {
+    "name": "skillsoundsource.dat",
+    "bytes": 13488,
+    "tag": "Lineage2Ver413",
+    "sha256": "b03e2cdf13f347dda189dc984cf83fdd1c801c0d7d28cabfff7a8be4fc0952f9"
+  },
+  {
+    "name": "staticobject-e.dat",
+    "bytes": 5808,
+    "tag": "Lineage2Ver413",
+    "sha256": "2bf29959809e6b4399644420691aacea618308c28d43abccc33d28045a8a39a3"
+  },
+  {
+    "name": "staticobject-ru.dat",
+    "bytes": 5936,
+    "tag": "Lineage2Ver413",
+    "sha256": "2fa5a7afbdb15c352b6200b9eb651f41ed3e202ee2e4b38252b4dff69b29f8d1"
+  },
+  {
+    "name": "symbolname-e.dat",
+    "bytes": 304,
+    "tag": "Lineage2Ver413",
+    "sha256": "e0f8fbad6dab49596c0b58c6f9ba8e21c771ac54abb6d72a0c2fc875c0de2911"
+  },
+  {
+    "name": "symbolname-ru.dat",
+    "bytes": 304,
+    "tag": "Lineage2Ver413",
+    "sha256": "e0f8fbad6dab49596c0b58c6f9ba8e21c771ac54abb6d72a0c2fc875c0de2911"
+  },
+  {
+    "name": "sysstring-e.dat",
+    "bytes": 36272,
+    "tag": "Lineage2Ver413",
+    "sha256": "cae0229ef440a4e80a6d3d0110eb16bee31ed5f56a45187cd6bb0f48c2a76097"
+  },
+  {
+    "name": "sysstring-ru.dat",
+    "bytes": 43440,
+    "tag": "Lineage2Ver413",
+    "sha256": "88bd8279218760060b98eec1cf0ba215f0550217180d13b3b4bcc4456af21fb3"
+  },
+  {
+    "name": "systemmsg-e.dat",
+    "bytes": 76976,
+    "tag": "Lineage2Ver413",
+    "sha256": "c3d6cb72919b2d0075283afd0f275a9a231325262542fa1aa1c27232e5e0f76a"
+  },
+  {
+    "name": "systemmsg-ru.dat",
+    "bytes": 86448,
+    "tag": "Lineage2Ver413",
+    "sha256": "7399ef5282421af261dec4b97bd3c52afa97770e7ed7d22ba38f6bf2c1536d35"
+  },
+  {
+    "name": "transformdata.dat",
+    "bytes": 2096,
+    "tag": "Lineage2Ver413",
+    "sha256": "ba60da016899dbbc38e99f4bb42d00360c43431e2d9a4daebb0b4bad421175cb"
+  },
+  {
+    "name": "variationeffectgrp-e.dat",
+    "bytes": 1840,
+    "tag": "Lineage2Ver413",
+    "sha256": "6537c6eb1d9cc630c59e168fef7a24dbfa38e9a621f879f11df3aebe4f64d9b9"
+  },
+  {
+    "name": "variationeffectgrp-ru.dat",
+    "bytes": 1840,
+    "tag": "Lineage2Ver413",
+    "sha256": "6537c6eb1d9cc630c59e168fef7a24dbfa38e9a621f879f11df3aebe4f64d9b9"
+  },
+  {
+    "name": "vehiclepartsgrp.dat",
+    "bytes": 560,
+    "tag": "Lineage2Ver413",
+    "sha256": "87a4ba6d6d503e128e4f8ae66dc751ab3eaa397e17720ab5b88a1bd92afe7613"
+  },
+  {
+    "name": "weapongrp.dat",
+    "bytes": 358448,
+    "tag": "Lineage2Ver413",
+    "sha256": "f77f145656bb2e7448a33655146e53493720cbac311db4f8a537d6b28bc85aca"
+  },
+  {
+    "name": "ZoneName-e.dat",
+    "bytes": 10288,
+    "tag": "Lineage2Ver413",
+    "sha256": "11787ca941b7dfeaadeb516410eef7178654d0f3742252b2208fb2df90e4b82a"
+  },
+  {
+    "name": "zonename-ru.dat",
+    "bytes": 10288,
+    "tag": "Lineage2Ver413",
+    "sha256": "11787ca941b7dfeaadeb516410eef7178654d0f3742252b2208fb2df90e4b82a"
+  }
+]

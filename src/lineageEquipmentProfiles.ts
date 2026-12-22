@@ -7,7 +7,9 @@ import {
 
 /** Verified standard High Five payloads: armorgrp/weapongrp via the legacy DDFs;
  * npcgrp via the corrected DDF (UNICODE icon instead of the obsolete UINT UNK_3).
- * All resource arrays and unknown physical parameters remain typed and lossless. */
+ * All resource arrays and unknown physical parameters remain typed and lossless.
+ * The reference files used the standard 413 envelope, so new Gamekit files
+ * use its canonical checksum; the actual checksum of imported Gamekit wins. */
 const u32 = (key: string, ru: string, en: string, group: StructuredGroup = 'basic') =>
   field(key, [ru, en], 'uint', group)
 const i32 = (key: string, ru: string, en: string, group: StructuredGroup = 'basic') =>
@@ -101,8 +103,7 @@ export const lineageEquipmentProfiles = {
     id: 'armorgrp',
     filename: 'armorgrp.dat',
     label: ['Модели и параметры брони', 'Armor models and parameters'],
-    defaultContainer: 'Lineage2Ver413',
-    crcProfile: 'Lineage2Ver413',
+    crcProfile: 'GamekitData413',
     keyFields: ['id'],
     listKeyFields: ['id', 'tag'],
     summaryField: 'icon',
@@ -137,8 +138,7 @@ export const lineageEquipmentProfiles = {
     id: 'weapongrp',
     filename: 'weapongrp.dat',
     label: ['Модели и параметры оружия', 'Weapon models and parameters'],
-    defaultContainer: 'Lineage2Ver413',
-    crcProfile: 'Lineage2Ver413',
+    crcProfile: 'GamekitData413',
     keyFields: ['id'],
     listKeyFields: ['id', 'tag'],
     summaryField: 'icon',
@@ -216,8 +216,7 @@ export const lineageEquipmentProfiles = {
     id: 'npcgrp',
     filename: 'Npcgrp.dat',
     label: ['Модели, эффекты и звуки NPC', 'NPC models, effects and sounds'],
-    defaultContainer: 'Lineage2Ver413',
-    crcProfile: 'Lineage2Ver413',
+    crcProfile: 'GamekitData413',
     keyFields: ['tag'],
     summaryField: 'class',
     secondaryField: 'mesh',

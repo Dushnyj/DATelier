@@ -1,7 +1,8 @@
+import { hasLocalDatFixtures } from './localFixture.ts'
+import { readLegacyGamekitFixture } from './legacyGamekitFixture.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import {
   isStructuredDocument,
   isTextDocument,
@@ -22,6 +23,8 @@ import { diffStructured, mergeStructured, structuredGroups } from '../src/struct
 import { patchStructuredRecord } from '../src/structuredEditing.ts'
 import { readTextTable, writeTextTable, type TextRow } from '../src/textTable.ts'
 
+const fixtureTest = hasLocalDatFixtures ? test : test.skip
+
 const t = (_ru: string, en: string) => en
 const ascii = (text: string, terminated = true) => ({ text, mode: 'a' as const, terminated })
 const wide = (text: string, terminated = true) => ({ text, mode: 'u' as const, terminated })
@@ -36,75 +39,83 @@ const fixtures = [
 for (const [profile, count, size, hash] of fixtures)
   for (const lang of ['e', 'ru']) {
     const name = `${profile}-${lang}.dat`
-    test(name + ': exact binary roundtrip, independent identity, editable DAT/TSV/JSON', async () => {
-      const source = await readFile('public/originals/' + name)
-      const { payload, crcProfile } = await decodeGamekit413WithProfile(source)
-      assert.equal(crcProfile, crc)
-      assert.equal(getStructuredProfile(profile).crcProfile, crc)
-      assert.equal(payload.length, size)
-      assert.equal(createHash('sha256').update(payload).digest('hex'), hash)
-      const rows = readStructuredTable(payload, profile, t)
-      assert.equal(rows.length, count)
-      assert.equal(new Set(rows.map((r) => r.id)).size, count)
-      assert.deepEqual(writeStructuredTable(rows, profile, t), payload)
-      const first = rows[0],
-        last = rows.at(-1)!
-      if (profile === 'creditgrp') {
-        assert.equal(first.id, '1')
-        assert.equal(last.id, '66')
-        assert.deepEqual(first.values, {
-          id: 1,
-          html: ascii('credit_ceo.htm'),
-          image: ascii('L2UI_CT1.Slideshow_DF_Credit_01'),
-          time: 10,
-          align: 5,
-        })
-      } else {
-        assert.equal(first.id, '1:1:0:15:0')
-        assert.deepEqual(first.values, {
-          int1: 1,
-          int2: 1,
-          int3: 0,
-          int4: 15,
-          int5: 0,
-          effect: '',
-          attribute: ascii('Augmented'),
-        })
-        assert.equal(last.id, '4:4:16:50:10')
-        assert.equal(last.values.effect, 'GamekitEffect.w_vari_010_4r')
-        assert.equal(new Set(rows.map((r) => r.values.int1)).size, 4)
-      }
-      const doc = await parseDocument(name, source, t)
-      assert.ok(isStructuredDocument(doc))
-      assert.equal(doc.profile, profile)
-      assert.equal(doc.crcProfile, crc)
-      assert.deepEqual(doc.rows, rows)
-      assert.deepEqual(await makeDocument({ kind: 'structured', doc, rows: doc.rows }, 'dat', t), source)
-      const patch =
-        profile === 'creditgrp'
-          ? { html: wide('datelier_титры.htm'), image: ascii('L2UI_CT1.Custom', false), time: 25, align: 2 }
-          : { effect: 'Custom.Эффект', attribute: wide('Усилено') }
-      const changed = patchStructuredRecord(profile, first, patch, new Map(rows.map((r) => [r.id, r])), t)
-      assert.equal(changed.id, first.id)
-      const edited = [changed, ...rows.slice(1)]
-      const delta = diffStructured(rows, edited, structuredGroups(profile), profile)
-      assert.equal(delta.length, 1)
-      assert.equal(delta[0].id, first.id)
-      assert.deepEqual(mergeStructured(rows, delta, profile), edited)
-      for (const format of ['dat', 'json', 'txt'] as const) {
-        const bytes = await makeDocument({ kind: 'structured', doc, rows: edited }, format, t)
-        const imported = await parseDocument(name.replace('.dat', '-edited.' + format), bytes, t)
-        assert.ok(isStructuredDocument(imported))
-        assert.equal(imported.profile, profile)
-        assert.equal(imported.crcProfile, crc)
-        assert.deepEqual(imported.rows, edited)
-        if (format === 'dat') {
-          const decoded = await decodeGamekit413WithProfile(bytes)
-          assert.equal(decoded.crcProfile, crc)
-          assert.deepEqual(decoded.payload, writeStructuredTable(edited, profile, t))
+    fixtureTest(
+      name + ': exact binary roundtrip, independent identity, editable DAT/TSV/JSON',
+      async () => {
+        const source = await readLegacyGamekitFixture('fixtures/local/scryde-high-five/' + name)
+        const { payload, crcProfile } = await decodeGamekit413WithProfile(source)
+        assert.equal(crcProfile, crc)
+        assert.equal(getStructuredProfile(profile).crcProfile, crc)
+        assert.equal(payload.length, size)
+        assert.equal(createHash('sha256').update(payload).digest('hex'), hash)
+        const rows = readStructuredTable(payload, profile, t)
+        assert.equal(rows.length, count)
+        assert.equal(new Set(rows.map((r) => r.id)).size, count)
+        assert.deepEqual(writeStructuredTable(rows, profile, t), payload)
+        const first = rows[0],
+          last = rows.at(-1)!
+        if (profile === 'creditgrp') {
+          assert.equal(first.id, '1')
+          assert.equal(last.id, '66')
+          assert.deepEqual(first.values, {
+            id: 1,
+            html: ascii('credit_ceo.htm'),
+            image: ascii('L2UI_CT1.Slideshow_DF_Credit_01'),
+            time: 10,
+            align: 5,
+          })
+        } else {
+          assert.equal(first.id, '1:1:0:15:0')
+          assert.deepEqual(first.values, {
+            int1: 1,
+            int2: 1,
+            int3: 0,
+            int4: 15,
+            int5: 0,
+            effect: '',
+            attribute: ascii('Augmented'),
+          })
+          assert.equal(last.id, '4:4:16:50:10')
+          assert.equal(last.values.effect, 'GamekitEffect.w_vari_010_4r')
+          assert.equal(new Set(rows.map((r) => r.values.int1)).size, 4)
         }
-      }
-    })
+        const doc = await parseDocument(name, source, t)
+        assert.ok(isStructuredDocument(doc))
+        assert.equal(doc.profile, profile)
+        assert.equal(doc.crcProfile, crc)
+        assert.deepEqual(doc.rows, rows)
+        assert.deepEqual(await makeDocument({ kind: 'structured', doc, rows: doc.rows }, 'dat', t), source)
+        const patch =
+          profile === 'creditgrp'
+            ? {
+                html: wide('datelier_титры.htm'),
+                image: ascii('L2UI_CT1.Custom', false),
+                time: 25,
+                align: 2,
+              }
+            : { effect: 'Custom.Эффект', attribute: wide('Усилено') }
+        const changed = patchStructuredRecord(profile, first, patch, new Map(rows.map((r) => [r.id, r])), t)
+        assert.equal(changed.id, first.id)
+        const edited = [changed, ...rows.slice(1)]
+        const delta = diffStructured(rows, edited, structuredGroups(profile), profile)
+        assert.equal(delta.length, 1)
+        assert.equal(delta[0].id, first.id)
+        assert.deepEqual(mergeStructured(rows, delta, profile), edited)
+        for (const format of ['dat', 'json', 'txt'] as const) {
+          const bytes = await makeDocument({ kind: 'structured', doc, rows: edited }, format, t)
+          const imported = await parseDocument(name.replace('.dat', '-edited.' + format), bytes, t)
+          assert.ok(isStructuredDocument(imported))
+          assert.equal(imported.profile, profile)
+          assert.equal(imported.crcProfile, crc)
+          assert.deepEqual(imported.rows, edited)
+          if (format === 'dat') {
+            const decoded = await decodeGamekit413WithProfile(bytes)
+            assert.equal(decoded.crcProfile, crc)
+            assert.deepEqual(decoded.payload, writeStructuredTable(edited, profile, t))
+          }
+        }
+      },
+    )
   }
 
 test('variation effects with equal numeric prefixes are distinguished by all five numeric components', () => {
@@ -124,11 +135,11 @@ test('variation effects with equal numeric prefixes are distinguished by all fiv
 
 for (const lang of ['e', 'ru']) {
   const name = `obscene-${lang}.dat`
-  test(
+  fixtureTest(
     name + ': empty original and populating the filter preserve original counted UINT/ASCF and CRC',
     async () => {
       assert.equal(profileForFilename(name.toUpperCase()), 'obscene')
-      const source = await readFile('public/originals/' + name)
+      const source = await readLegacyGamekitFixture('fixtures/local/scryde-high-five/' + name)
       const { payload, crcProfile } = await decodeGamekit413WithProfile(source)
       assert.equal(crcProfile, crc)
       assert.equal(payload.length, 17)
@@ -156,7 +167,10 @@ for (const lang of ['e', 'ru']) {
           assert.deepEqual(decoded.payload, writeTextTable(rows, t))
           await assert.rejects(parseDocument('renamed.dat', data, t), ProfileRequiredError)
         } else if (format === 'txt') {
-          assert.match(new TextDecoder('utf-8').decode(data), /^id\ttext\r?\n/)
+          assert.match(
+            new TextDecoder('utf-8').decode(data),
+            /^#DATelier\ttext\tobscene\tGamekitData413\tLineage2Ver413\r?\nid\ttext\r?\n/,
+          )
         }
         const imported = await parseDocument(name.replace('.dat', '-edited.' + format), data, t)
         assert.ok(isTextDocument(imported))

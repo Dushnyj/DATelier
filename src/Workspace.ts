@@ -13,7 +13,7 @@ import {
 import type { TextRow } from './textTable.ts'
 import { sameStructured, type StructuredRow } from './structuredTable.ts'
 
-export type DonorOrigin = 'local' | 'catalog' | 'session'
+export type DonorOrigin = 'local' | 'session'
 type SessionData<D, R extends { id: number | string }, K> = {
   key: string
   kind: K

@@ -1,11 +1,14 @@
+import { hasLocalDatFixtures } from './localFixture.ts'
+import { readLegacyGamekitFixture } from './legacyGamekitFixture.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
 import { crc32, inflateSync } from 'node:zlib'
 import { decodeGamekit413, encodeGamekit413, isGamekit413 } from '../src/gamekit413.ts'
 import { MAX_BYTES } from '../src/model.ts'
+
+const fixtureTest = hasLocalDatFixtures ? test : test.skip
 
 const bytes = (base64: string) => new Uint8Array(Buffer.from(base64, 'base64'))
 const payload = Uint8Array.from({ length: 211 }, (_, i) => (i * i + i * 17 + 9) & 255)
@@ -86,12 +89,12 @@ for (const [name, length, digest] of [
   ['systemmsg-e.dat', 353143, 'fab96fb7b8814a1dcd8728f99d11aa81c6ee491af9dba44dddd5ad402ae9cc7a'],
   ['systemmsg-ru.dat', 491770, 'e26f2b3a1c021daf0206f3d62c1c09befbfc8fbe2da6805a098fb86ecf13034d'],
 ] as const) {
-  const path = 'public/originals/' + name
-  test(
+  const path = 'fixtures/local/scryde-high-five/' + name
+  fixtureTest(
     'matches the legacy Python result for the bundled ' + name,
     { skip: !existsSync(path) },
     async () => {
-      const original = await readFile(path)
+      const original = await readLegacyGamekitFixture(path)
       const decoded = await decodeGamekit413(original)
       assert.equal(decoded.length, length)
       assert.equal(createHash('sha256').update(decoded).digest('hex'), digest)

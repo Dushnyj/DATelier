@@ -1,7 +1,8 @@
+import { hasLocalDatFixtures } from './localFixture.ts'
+import { readLegacyGamekitFixture } from './legacyGamekitFixture.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
 import {
   compatible,
   createDocument,
@@ -14,6 +15,8 @@ import { getStructuredProfile, type StructuredProfileId } from '../src/structure
 import { createStructuredRow, type StructuredRow, sameStructured } from '../src/structuredTable.ts'
 import { decodeGamekit413WithProfile } from '../src/gamekit413.ts'
 import { diffStructured, mergeStructured, structuredGroups } from '../src/structuredComparison.ts'
+
+const fixtureTest = hasLocalDatFixtures ? test : test.skip
 
 const t = (_ru: string, en: string) => en
 const fixtures = [
@@ -28,7 +31,7 @@ const fixtures = [
 test('registry includes all six additional EN/RU schema pairs in the supported catalog', () => {
   assert.equal(originalNames.length, 78)
   assert.equal(new Set(originalNames).size, 78)
-  for (const [profile, , crc] of fixtures) {
+  for (const [profile] of fixtures) {
     for (const lang of ['e', 'ru']) {
       const name = profile + '-' + lang + '.dat'
       assert.equal(profileForFilename(name.toUpperCase()), profile)
@@ -37,8 +40,8 @@ test('registry includes all six additional EN/RU schema pairs in the supported c
       const doc = createDocument(name, profile as StructuredProfileId)
       assert.ok(isStructuredDocument(doc))
       assert.equal(doc.profile, profile)
-      assert.equal(doc.container, 'GamekitData413')
-      assert.equal(doc.crcProfile, crc)
+      assert.equal(doc.container, 'Lineage2Ver413')
+      assert.equal(doc.crcProfile, undefined)
     }
   }
 })
@@ -46,11 +49,11 @@ test('registry includes all six additional EN/RU schema pairs in the supported c
 for (const [profile, count, crc] of fixtures) {
   for (const lang of ['e', 'ru']) {
     const name = profile + '-' + lang + '.dat'
-    test(
+    fixtureTest(
       name + ': common document routes and export preserve every row plus original CRC metadata',
-      { skip: !existsSync('public/originals/' + name) },
+      { skip: !existsSync('fixtures/local/scryde-high-five/' + name) },
       async () => {
-        const original = await readFile('public/originals/' + name)
+        const original = await readLegacyGamekitFixture('fixtures/local/scryde-high-five/' + name)
         const doc = await parseDocument(name, original, t)
         assert.ok(isStructuredDocument(doc))
         assert.equal(doc.profile, profile)

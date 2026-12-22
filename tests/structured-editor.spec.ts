@@ -1,6 +1,7 @@
+import { chooseScrydeFixture } from './browserFixture.ts'
 import { test, expect, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
-import { decodeGamekit413WithProfile } from '../src/gamekit413.ts'
+import { decodeDatContainer } from '../src/datContainer.ts'
 import { readStructuredTable } from '../src/structuredTable.ts'
 
 const editor = (page: Page) => page.locator('.structuredInspector')
@@ -11,9 +12,7 @@ const field = (page: Page, key: string) => editor(page).locator('[data-field="' 
 
 async function open(page: Page, filename: string) {
   await page.goto('./')
-  await page.locator('button.catalogGrid').filter({ hasText: filename }).click()
-  await page.getByText('Оригинал из каталога проверен').waitFor()
-  await page.getByRole('button', { name: 'Редактировать оригинал', exact: true }).click()
+  await chooseScrydeFixture(page, filename)
   await editor(page).waitFor()
 }
 
@@ -97,7 +96,7 @@ test('ItemName edits literal set arrays and independent counters; exports the ex
   const download = page.waitForEvent('download', { timeout: 80000 })
   await page.getByRole('dialog').getByRole('button', { name: 'Скачать', exact: true }).click()
   await expect(page.getByRole('progressbar', { name: 'Ход экспорта DAT' })).toBeVisible()
-  const decoded = await decodeGamekit413WithProfile(await readFile(await (await download).path()))
+  const decoded = await decodeDatContainer(await readFile(await (await download).path()))
   const rows = readStructuredTable(decoded.payload, 'itemname', (_ru, en) => en)
   const actual = rows.find((row) => row.id === '356')!
   expect(actual.values.supercnt0).toBe(1)

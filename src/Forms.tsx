@@ -3,7 +3,6 @@ import { Download, TriangleAlert } from 'lucide-react'
 import {
   blank,
   defaultMessageMode,
-  isFlame,
   layoutLabel,
   missingTokens,
   u32,
@@ -14,26 +13,23 @@ import { AlertLine, Dropdown, Modal, useT } from './ui.tsx'
 import type { EncodeProgress } from './gamekit413.ts'
 import { filename } from './files.ts'
 import {
-  createDocument,
+  createScrydeDocument,
+  SCRYDE_DAT_CONTAINER,
   documentProfile,
-  makeDocument,
+  makeScrydeDocument,
   type EditableDocument,
   type ExportSource,
 } from './documents.ts'
 import { originalNames, profileForFilename, profileLabel, type ProfileId } from './profiles.ts'
 import { blankTextRow, type TextRow } from './textTable.ts'
-import {
-  getStructuredProfile,
-  isStructuredProfile,
-  type StructuredProfileId,
-} from './structuredProfiles.ts'
+import { getStructuredProfile, type StructuredProfileId } from './structuredProfiles.ts'
 import {
   createStructuredRow,
   structuredText,
   validateStructuredRow,
   type StructuredRow,
 } from './structuredTable.ts'
-import { download, unsupportedOriginalName } from './catalog.ts'
+import { download } from './catalog.ts'
 
 type Close = { close: () => void }
 export function ImportProfile({
@@ -94,14 +90,14 @@ export function NewFile({
     [name, setName] = useState(initialName)
   const normalized = filename(name.trim(), 'dat')
   const profile = profileForFilename(normalized) ?? initialProfile
-  const valid = !unsupportedOriginalName(normalized) && !!name.trim() && !/[<>:"/\\|?*]/.test(name)
+  const valid = !!name.trim() && !/[<>:"/\\|?*]/.test(name)
   return (
     <Modal title={t('Новый документ', 'New document')} onClose={close}>
       <form
         className="dialogBody stack"
         onSubmit={(e) => {
           e.preventDefault()
-          if (valid) empty(createDocument(normalized, profile))
+          if (valid) empty(createScrydeDocument(normalized, profile))
         }}
       >
         <label className="field">
@@ -116,11 +112,7 @@ export function NewFile({
                 ? layoutLabel('Interlude')
                 : profileLabel(profile, t) + ' · High Five'}
             </strong>
-            <span>
-              {isStructuredProfile(profile)
-                ? (getStructuredProfile(profile).defaultContainer ?? 'GamekitData413')
-                : 'GamekitData413'}
-            </span>
+            <span>{SCRYDE_DAT_CONTAINER}</span>
           </div>
         </div>
         <div className="actions">
@@ -135,6 +127,9 @@ export function NewFile({
     </Modal>
   )
 }
+
+type ContainerChoice = 'plain' | typeof SCRYDE_DAT_CONTAINER
+
 export function ExportDialog({
   source,
   baseline,
@@ -143,15 +138,26 @@ export function ExportDialog({
 }: { source: ExportSource; baseline: Map<number, Row>; done: () => void } & Close) {
   const { doc, rows } = source
   const t = useT(),
-    [format, setFormat] = useState<Format>(doc.format === 'txt' ? 'dat' : doc.format)
+    [format, setFormat] = useState<Format>('dat')
   const originalStem = doc.name.replace(/\.[^.]+$/, '')
   const originalExtension = /\.(dat|txt|json)$/i.exec(doc.name)?.[1]
   const extension = originalExtension?.toLowerCase() === format ? originalExtension : format
   const [name, setName] = useState(originalStem)
+  const [containerChoice, setContainerChoice] = useState<ContainerChoice>(SCRYDE_DAT_CONTAINER)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [progress, setProgress] = useState<EncodeProgress>()
   const inFlight = useRef(false)
+  const targetContainer = containerChoice === 'plain' ? undefined : SCRYDE_DAT_CONTAINER
+  // The untouched default is the source basename, including any dots or
+  // suffix already present in it. Strip a typed extension only on rename.
+  const trimmed = name.trim()
+  const stem = trimmed === originalStem ? trimmed : trimmed.replace(/\.(dat|txt|tsv|json)$/i, '')
+  const outputName = stem + '.' + extension
+  const containerOptions: [ContainerChoice, string][] = [
+    [SCRYDE_DAT_CONTAINER, SCRYDE_DAT_CONTAINER],
+    ['plain', t('Открытая таблица · без шифрования', 'Plain table · unencrypted')],
+  ]
   const warnings =
     source.kind === 'systemmsg'
       ? source.rows.filter((r) => missingTokens(baseline.get(r.id), r).length)
@@ -159,8 +165,8 @@ export function ExportDialog({
   const options: [Format, string][] = [
     [
       'dat',
-      doc.container
-        ? 'DAT · ' + doc.container
+      targetContainer
+        ? 'DAT · ' + targetContainer
         : source.kind !== 'systemmsg'
           ? t('DAT · открытая таблица', 'DAT · plain table')
           : t('DAT · открытый SystemMsg', 'DAT · plain SystemMsg'),
@@ -169,7 +175,7 @@ export function ExportDialog({
   ]
   if (source.kind === 'structured') options.splice(1, 0, ['txt', 'TXT · DATelier (TSV)'])
   else if (source.kind === 'text') options.splice(1, 0, ['txt', 'TXT · TSV'])
-  else if (!isFlame(source.doc.layout)) options.splice(1, 0, ['txt', 'TXT · FileEdit (TSV)'])
+  else options.splice(1, 0, ['txt', doc.container ? 'TXT · DATelier (TSV)' : 'TXT · FileEdit (TSV)'])
   async function save() {
     if (inFlight.current) return
     inFlight.current = true
@@ -177,25 +183,24 @@ export function ExportDialog({
     setProgress(undefined)
     setError('')
     try {
-      if (!name.trim() || /[<>:"/\\|?*]/.test(name))
+      if (!stem.trim() || /[<>:"/\\|?*]/.test(name))
         throw Error(t('Укажите корректное имя файла.', 'Enter a valid filename.'))
-      const trimmed = name.trim()
-      // The untouched default is the source basename, including any dots or
-      // suffix already present in it. Strip a typed extension only on rename.
-      const stem = trimmed === originalStem ? trimmed : trimmed.replace(/\.(dat|txt|tsv|json)$/i, '')
-      const file = stem + '.' + extension
+      const file = outputName
       const namedProfile = profileForFilename(file)
-      if (
-        format !== 'json' &&
-        (unsupportedOriginalName(file) || (namedProfile && namedProfile !== documentProfile(doc)))
-      )
+      if (format !== 'json' && namedProfile && namedProfile !== documentProfile(doc))
         throw Error(
           t(
             'Имя файла соответствует другому типу таблицы.',
             'The filename belongs to a different table type.',
           ),
         )
-      const bytes = await makeDocument(source, format, t, setProgress)
+      const bytes = await makeScrydeDocument(
+        source,
+        format,
+        t,
+        setProgress,
+        format === 'dat' ? { plain: containerChoice === 'plain', filename: file } : undefined,
+      )
       download(new Blob([new Uint8Array(bytes)], { type: 'application/octet-stream' }), file)
       done()
     } catch (e) {
@@ -229,24 +234,42 @@ export function ExportDialog({
               maxLength={170}
               disabled={saving}
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(e.target.value)
+                setError('')
+              }}
             />
             <span>.{extension}</span>
           </div>
         </label>
         <Dropdown
           value={format}
-          onChange={(s) => setFormat(s as Format)}
+          onChange={(s) => {
+            setFormat(s as Format)
+            setError('')
+          }}
           label={t('Формат', 'Format')}
           options={options}
           disabled={saving}
         />
+        {format === 'dat' && (
+          <Dropdown
+            label={t('Контейнер', 'Container')}
+            value={containerChoice}
+            options={containerOptions}
+            onChange={(v) => {
+              setContainerChoice(v as ContainerChoice)
+              setError('')
+            }}
+            disabled={saving}
+          />
+        )}
         <p className="muted">
           {format === 'dat'
-            ? doc.container
+            ? targetContainer
               ? t(
-                  `Контейнер ${doc.container}. Записи будут упакованы и зашифрованы при скачивании.`,
-                  `${doc.container} container. Records are packed and encoded when downloaded.`,
+                  `Зашифрованный DAT для Scryde High Five · ${targetContainer}. Исходный файл не изменяется.`,
+                  `Encrypted DAT for Scryde High Five · ${targetContainer}. The source file stays unchanged.`,
                 )
               : t('Открытая двоичная таблица без шифрования.', 'Unencrypted plain binary table.')
             : format === 'txt'
@@ -257,19 +280,24 @@ export function ExportDialog({
                   )
                 : source.kind === 'text'
                   ? t(
-                      'Два столбца: ID и строка ASCF. Сохраняются кодировка, терминатор и специальные символы.',
-                      'Two columns: ID and ASCF string. Preserves encoding, terminator and special characters.',
+                      'Два столбца: ID и строка ASCF. Сохраняются кодировка, терминатор, специальные символы и сведения о контейнере.',
+                      'Two columns: ID and ASCF string. Preserves encoding, terminator, special characters and container metadata.',
                     )
-                  : t(
-                      '17 столбцов, разделитель — табуляция. Сохраняются служебные поля и кодировки строк.',
-                      '17 tab-separated columns, preserving service fields and string modes.',
-                    )
+                  : doc.container
+                    ? t(
+                        '17 столбцов DATelier со служебными полями, кодировками строк и метаданными контейнера.',
+                        '17 DATelier columns preserving service fields, string modes and container metadata.',
+                      )
+                    : t(
+                        '17 столбцов, разделитель — табуляция. Сохраняются служебные поля и кодировки строк.',
+                        '17 tab-separated columns, preserving service fields and string modes.',
+                      )
               : t(
                   'Документ со всеми полями для повторного открытия в DATelier.',
                   'All fields are preserved for reopening in DATelier.',
                 )}
         </p>
-        {saving && format === 'dat' && doc.container && (
+        {saving && format === 'dat' && targetContainer && (
           <div className="exportProgress">
             <span>
               {progress?.stage === 'encrypt'
@@ -277,14 +305,14 @@ export function ExportDialog({
                 : progress?.stage === 'checksum'
                   ? t('Контрольная сумма', 'Calculating checksum')
                   : t('Упаковка записей', 'Packing records')}
-              {progress?.stage === 'encrypt' && (
+              {progress?.stage === 'encrypt' && progress.total > 0 && (
                 <b>{Math.floor((progress.completed / progress.total) * 100)}%</b>
               )}
             </span>
             <progress
               aria-label={t('Ход экспорта DAT', 'DAT export progress')}
-              max={progress?.stage === 'encrypt' ? progress.total : 1}
-              value={progress?.stage === 'encrypt' ? progress.completed : undefined}
+              max={progress?.stage === 'encrypt' && progress.total > 0 ? progress.total : 1}
+              value={progress?.stage === 'encrypt' && progress.total > 0 ? progress.completed : undefined}
             />
           </div>
         )}
@@ -554,8 +582,8 @@ export function Help({ close }: Close) {
         <h3>DATelier · Scryde High Five</h3>
         <p>
           {t(
-            'Редактор в первую очередь адаптирован под Scryde High Five. Это независимый проект. Все операции происходят в браузере.',
-            'This independent editor is designed primarily for Scryde High Five. All operations run in your browser.',
+            'Текущий профиль — Scryde High Five / GamekitData413. Это независимый проект. Все операции происходят локально в браузере.',
+            'The active profile is Scryde High Five / GamekitData413. This independent editor runs locally in your browser.',
           )}
         </p>
         <h4>{t('Как начать', 'Getting started')}</h4>
@@ -567,8 +595,8 @@ export function Help({ close }: Close) {
         </p>
         <p>
           {t(
-            `Поддерживаемые DAT: ${originalNames.length}. GamekitData413 и Lineage2Ver413 открываются и сохраняются в исходном формате. Также доступны открытые DAT, таблицы TXT/TSV и JSON. Исходные файлы в библиотеке не изменяются.`,
-            `Supported DAT files: ${originalNames.length}. GamekitData413 and Lineage2Ver413 open and save in their original format. Plain DAT, TXT/TSV and JSON are also supported. Library originals stay unchanged.`,
+            `Поддерживается ${originalNames.length} имён DAT. Открывайте собственные файлы GamekitData413: при скачивании DAT шифруется автоматически. Открытые DAT без шифрования, таблицы TXT/TSV и проекты JSON тоже можно импортировать и экспортировать. Сайт не содержит игровых DAT-файлов.`,
+            `Supported DAT filenames: ${originalNames.length}. Open your own GamekitData413 files: DAT downloads are encrypted automatically. Unencrypted DAT, TXT/TSV tables and JSON projects can also be imported and exported. The site does not include game DAT files.`,
           )}
         </p>
         <p>

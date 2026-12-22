@@ -1,9 +1,11 @@
+import { hasLocalDatFixtures } from './localFixture.ts'
+import { readLegacyGamekitFixture } from './legacyGamekitFixture.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { createDocument, isStructuredDocument, makeDocument, parseDocument } from '../src/documents.ts'
 import { decodeGamekit413WithProfile } from '../src/gamekit413.ts'
+import { decodeLineage413 } from '../src/lineage413.ts'
 import { getStructuredProfile, type StructuredProfileId } from '../src/structuredProfiles.ts'
 import {
   createStructuredRow,
@@ -14,6 +16,8 @@ import {
 } from '../src/structuredTable.ts'
 import { patchStructuredRecord } from '../src/structuredEditing.ts'
 import { diffStructured, mergeStructured, structuredGroups } from '../src/structuredComparison.ts'
+
+const fixtureTest = hasLocalDatFixtures ? test : test.skip
 
 const t = (_ru: string, en: string) => en
 const profile = 'eula' as StructuredProfileId
@@ -43,10 +47,10 @@ const fixtures = [
 ] as const
 
 for (const [name, size, textLength, start, prefix, hash] of fixtures) {
-  test(
+  fixtureTest(
     name + ': uncounted single record preserves the exact original payload and all document formats',
     async () => {
-      const original = await readFile('public/originals/' + name)
+      const original = await readLegacyGamekitFixture('fixtures/local/scryde-high-five/' + name)
       const { payload, crcProfile } = await decodeGamekit413WithProfile(original)
       assert.equal(crcProfile, 'GamekitData413')
       assert.equal(payload.length, size)
@@ -145,5 +149,5 @@ test('new EULA creates exactly one editable record with no on-disk ID or count',
     assert.throws(() => readStructuredTable(invalid, profile, t))
   }
   const encrypted = await makeDocument({ kind: 'structured', doc, rows: edited }, 'dat', t)
-  assert.deepEqual((await decodeGamekit413WithProfile(encrypted)).payload, plain)
+  assert.deepEqual(await decodeLineage413(encrypted), plain)
 })

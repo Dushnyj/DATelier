@@ -1,9 +1,13 @@
+import { hasLocalDatFixtures } from './localFixture.ts'
+import { readLegacyGamekitFixture } from './legacyGamekitFixture.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { makeFile, parseFile } from '../src/files.ts'
 import { blank } from '../src/model.ts'
 import { decodeGamekit413, encodeGamekit413 } from '../src/gamekit413.ts'
+
+const fixtureTest = hasLocalDatFixtures ? test : test.skip
 
 const t = (_ru: string, en: string) => en
 test('container is detected by bytes; edited DAT stays encrypted even with a different filename', async () => {
@@ -24,12 +28,12 @@ test('container is detected by bytes; edited DAT stays encrypted even with a dif
 })
 
 for (const name of ['systemmsg-e.dat', 'systemmsg-ru.dat']) {
-  const path = new URL('../public/originals/' + name, import.meta.url)
-  test(
+  const path = new URL('../fixtures/local/scryde-high-five/' + name, import.meta.url)
+  fixtureTest(
     name + ': opens original, preserves container and round-trips edits',
     { skip: !existsSync(path) },
     async () => {
-      const source = new Uint8Array(readFileSync(path))
+      const source = new Uint8Array(readLegacyGamekitFixture(path))
       const doc = await parseFile(name, source, t)
       assert.equal(doc.container, 'GamekitData413')
       assert.equal(doc.layout, 'Interlude')

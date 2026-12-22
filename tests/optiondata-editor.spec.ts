@@ -1,7 +1,8 @@
+import { fixtureBytes, chooseScrydeFixture } from './browserFixture.ts'
 import { expect, test } from '@playwright/test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { decodeGamekit413WithProfile } from '../src/gamekit413.ts'
+import { decodeDatContainer } from '../src/datContainer.ts'
 import { readStructuredTable } from '../src/structuredTable.ts'
 
 const t = (_ru: string, en: string) => en
@@ -13,9 +14,7 @@ test('OptionData_Client finds and edits a high-ID row, encrypts the whole table,
   page,
 }) => {
   test.setTimeout(120_000)
-  const { payload, crcProfile } = await decodeGamekit413WithProfile(
-    await readFile(`public/originals/${filename}`),
-  )
+  const { payload, container, crcProfile } = await decodeDatContainer(fixtureBytes(filename))
   const originalRows = readStructuredTable(payload, profile, t)
   const table = page.locator('.structuredDictionary')
   const editor = page.locator('.structuredInspector')
@@ -23,9 +22,7 @@ test('OptionData_Client finds and edits a high-ID row, encrypts the whole table,
   const selected = table.getByRole('option', { selected: true })
 
   await page.goto('./')
-  await page.locator('button.catalogGrid').filter({ hasText: filename }).click()
-  await page.getByText('Оригинал из каталога проверен').waitFor()
-  await page.getByRole('button', { name: 'Редактировать оригинал', exact: true }).click()
+  await chooseScrydeFixture(page, filename)
   await expect(selected).toHaveAttribute('aria-setsize', '61198', { timeout: 15_000 })
   await expect(selected).toHaveAttribute('data-record-key', '1')
 
@@ -61,7 +58,8 @@ test('OptionData_Client finds and edits a high-ID row, encrypts the whole table,
   await dialog.getByRole('button', { name: 'Скачать', exact: true }).click()
   const downloaded = await pending
   const bytes = await readFile(await downloaded.path())
-  const result = await decodeGamekit413WithProfile(bytes)
+  const result = await decodeDatContainer(bytes)
+  expect(result.container).toBe(container)
   expect(result.crcProfile).toBe(crcProfile)
   const expected = originalRows.map((row) =>
     row.id === lastId ? { ...row, values: { ...row.values, ...fields } } : row,

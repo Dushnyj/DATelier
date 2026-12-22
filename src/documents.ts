@@ -6,9 +6,17 @@ import {
   detectDatContainer,
   decodeDatContainer,
   encodeDatContainer,
+  unsupportedDatHeader,
   validContainer,
   type DatContainer,
 } from './datContainer.ts'
+import {
+  DEFAULT_DAT_CONTAINER,
+  SCRYDE_DAT_CONTAINER,
+  resolveDatExport,
+  type DatExportOptions,
+} from './datExport.ts'
+export { DEFAULT_DAT_CONTAINER, SCRYDE_DAT_CONTAINER, type DatExportOptions } from './datExport.ts'
 import {
   getStructuredProfile,
   isStructuredProfile,
@@ -40,6 +48,8 @@ import {
 export type TextDocumentFile = {
   kind: 'text'
   name: string
+  /** Filename used when decoding the original binary, including protocol 121. */
+  sourceFilename?: string
   profile: TextProfileId
   rows: TextRow[]
   format: Format
@@ -63,25 +73,38 @@ export function compatible(a: EditableDocument, b: EditableDocument) {
   return !isTextDocument(b) && !isStructuredDocument(b) && a.layout === b.layout
 }
 export function createDocument(name: string, profile: ProfileId): EditableDocument {
-  const base = { name: filename(name, 'dat'), format: 'dat' as const, container: 'GamekitData413' as const }
+  const base = { name: filename(name, 'dat'), format: 'dat' as const, container: DEFAULT_DAT_CONTAINER }
   if (isStructuredProfile(profile)) {
     const schema = getStructuredProfile(profile)
     const rows: StructuredRow[] = []
     const count = schema.singleRecord ? 1 : (schema.recordCount ?? schema.fixedRows ?? 0)
     for (let i = 0; i < count; i++) rows.push(createStructuredRow(profile, [], undefined, rows))
-    const container = schema.defaultContainer ?? base.container
     return {
       ...base,
       kind: 'structured',
       profile,
-      container,
-      crcProfile: container === 'GamekitData413' ? schema.crcProfile : undefined,
       rows,
     }
   }
   return profile === 'systemmsg'
     ? { ...base, layout: 'Interlude', rows: [] }
-    : { ...base, kind: 'text', profile, crcProfile: getTextProfile(profile).crcProfile, rows: [] }
+    : { ...base, kind: 'text', profile, rows: [] }
+}
+
+/** Use the verified Scryde checksum convention for a new file when there is
+ * no actual Gamekit input whose checksum convention can be retained. */
+function scrydeCrcProfile(profile: ProfileId): GamekitCrcProfile {
+  if (isStructuredProfile(profile)) return getStructuredProfile(profile).crcProfile
+  if (isTextProfile(profile)) return getTextProfile(profile).crcProfile
+  return SCRYDE_DAT_CONTAINER
+}
+
+export function createScrydeDocument(name: string, profile: ProfileId): EditableDocument {
+  return {
+    ...createDocument(name, profile),
+    container: SCRYDE_DAT_CONTAINER,
+    crcProfile: scrydeCrcProfile(profile),
+  }
 }
 export const sameText = (a: TextRow, b?: TextRow) =>
   a === b ||
@@ -167,20 +190,25 @@ function parseTextTsv(
     .replace(/(?:\r?\n)+$/, '')
     .split(/\r?\n/)
   const hasMetadata = lines[0]?.startsWith(textTsvPrefix)
-  let container: DatContainer = 'GamekitData413'
+  let container: DatContainer | undefined = DEFAULT_DAT_CONTAINER
+  let crcProfile: GamekitCrcProfile | undefined
   if (hasMetadata) {
     const [signature, kind, candidate, physical, crc, ...extra] = (lines.shift() ?? '').split('\t')
+    const parsedContainer = physical === '-' ? undefined : physical
+    const parsedCrc = crc === '-' ? undefined : crc
     if (
       signature !== '#DATelier' ||
       kind !== 'text' ||
       !isTextProfile(candidate) ||
-      physical !== 'Lineage2Ver413' ||
-      crc !== '-' ||
+      physical === undefined ||
+      crc === undefined ||
+      !validContainer(parsedContainer, parsedCrc) ||
       extra.length
     )
       throw projectError(t)
     profile = candidate
-    container = physical
+    container = parsedContainer as DatContainer | undefined
+    crcProfile = parsedCrc as GamekitCrcProfile | undefined
   }
   if (!profile) throw projectError(t)
   const definition = getTextProfile(profile)
@@ -203,7 +231,7 @@ function parseTextTsv(
     rows,
     format: 'txt',
     container,
-    crcProfile: container === 'GamekitData413' ? definition.crcProfile : undefined,
+    crcProfile,
   }
 }
 export class ProfileRequiredError extends Error {
@@ -220,10 +248,11 @@ async function parseTextDat(
   t: Translate,
 ): Promise<TextDocumentFile> {
   if (detectDatContainer(data)) {
-    const { payload, container, crcProfile } = await decodeDatContainer(data)
+    const { payload, container, crcProfile } = await decodeDatContainer(data, name)
     return {
       kind: 'text',
       name,
+      sourceFilename: name,
       profile,
       rows: readTextTable(payload, t),
       format: 'dat',
@@ -232,7 +261,15 @@ async function parseTextDat(
       original: data,
     }
   }
-  return { kind: 'text', name, profile, rows: readTextTable(data, t), format: 'dat', original: data }
+  return {
+    kind: 'text',
+    name,
+    sourceFilename: name,
+    profile,
+    rows: readTextTable(data, t),
+    format: 'dat',
+    original: data,
+  }
 }
 function binaryCandidates(payload: Uint8Array, t: Translate): ProfileId[] {
   const candidates: ProfileId[] = []
@@ -269,6 +306,9 @@ export async function parseDocument(
   if (!data.length) throw tooLarge(t)
   if (data.length > MAX_STRUCTURED_PROJECT_BYTES)
     throw Error(t('Файл превышает лимит 96 МБ.', 'File exceeds the 96 MB limit.'))
+  const unsupported = unsupportedDatHeader(data)
+  if (unsupported)
+    throw Error(t('Неподдерживаемый контейнер DAT: ', 'Unsupported DAT container: ') + unsupported)
   const utf16 = data[0] === 255 && data[1] === 254
   const start = new TextDecoder(utf16 ? 'utf-16le' : 'utf-8').decode(data.slice(0, 128)).trimStart()
   // Projects carry their schema explicitly, independently of the download filename.
@@ -306,7 +346,7 @@ export async function parseDocument(
   // Resolve a renamed encrypted file from one verified, decrypted payload.
   // Never try the RSA/zlib decoder twice just to detect the record shape.
   if (encrypted) {
-    const { payload, container, crcProfile } = await decodeDatContainer(data)
+    const { payload, container, crcProfile } = await decodeDatContainer(data, name)
     let system
     try {
       system = readPlain(payload, t, container === 'GamekitData413' ? 'Interlude' : undefined)
@@ -316,7 +356,7 @@ export async function parseDocument(
       throw new ProfileRequiredError(candidates, t)
     }
     if (!system.rows.length) throw new ProfileRequiredError(countedProfiles, t)
-    return { name, ...system, format: 'dat', container, crcProfile, original: data }
+    return { name, sourceFilename: name, ...system, format: 'dat', container, crcProfile, original: data }
   }
   let system
   try {
@@ -357,10 +397,44 @@ export async function parseDocument(
   }
   return system
 }
+function validateScrydeLayout(doc: EditableDocument, t: Translate) {
+  if (!isTextDocument(doc) && !isStructuredDocument(doc) && doc.layout !== 'Interlude')
+    throw Error(
+      t(
+        'Нужна структура SystemMsg для Scryde High Five.',
+        'Expected the Scryde High Five SystemMsg layout.',
+      ),
+    )
+}
+
+/** Active web profile. Container support in the codec is independent of the
+ * table schemas validated for this client. Decoded projects can be migrated;
+ * encrypted inputs from a different physical container cannot. */
 export async function readDocument(file: File, t: Translate, context?: ProfileId) {
   if (file.size > MAX_STRUCTURED_PROJECT_BYTES)
     throw Error(t('Файл превышает лимит 96 МБ.', 'File exceeds the 96 MB limit.'))
-  return parseDocument(file.name, new Uint8Array(await file.arrayBuffer()), t, context)
+  const data = new Uint8Array(await file.arrayBuffer())
+  const header = detectDatContainer(data) ?? unsupportedDatHeader(data)
+  if (header && header !== SCRYDE_DAT_CONTAINER)
+    throw Error(
+      t(
+        `Контейнер ${header} не поддерживается для Scryde High Five. Нужен ${SCRYDE_DAT_CONTAINER}.`,
+        `Container ${header} is not supported for Scryde High Five. Expected ${SCRYDE_DAT_CONTAINER}.`,
+      ),
+    )
+
+  const doc = await parseDocument(file.name, data, t, context)
+  validateScrydeLayout(doc, t)
+  // Keep the actual physical metadata (and original bytes) for a plain or
+  // encrypted DAT. Decoded projects have no physical DAT envelope to preserve.
+  if (doc.format === 'dat') return doc
+  return {
+    ...doc,
+    container: SCRYDE_DAT_CONTAINER,
+    crcProfile:
+      (doc.container === SCRYDE_DAT_CONTAINER ? doc.crcProfile : undefined) ??
+      scrydeCrcProfile(documentProfile(doc)),
+  }
 }
 export async function makeTextFile(
   doc: TextDocumentFile,
@@ -368,6 +442,7 @@ export async function makeTextFile(
   format: Format,
   t: Translate,
   onProgress?: ProgressListener,
+  options?: DatExportOptions,
 ) {
   validateTextRows(rows, t)
   if (!validContainer(doc.container, doc.crcProfile)) throw projectError(t)
@@ -383,27 +458,27 @@ export async function makeTextFile(
   } else if (format === 'txt') {
     bytes = utf8.encode(
       [
-        ...(doc.container === 'Lineage2Ver413'
-          ? [textTsvPrefix + doc.profile + '\tLineage2Ver413\t-']
-          : []),
+        textTsvPrefix + doc.profile + '\t' + (doc.container ?? '-') + '\t' + (doc.crcProfile ?? '-'),
         'id\t' + getTextProfile(doc.profile).field,
         ...rows.map((r) => r.id + '\t' + r.mode + ',' + escapeCell(r.text) + (r.terminated ? '\\0' : '')),
       ].join('\n') + '\n',
     )
-  } else if (doc.original && doc.format === 'dat' && rows === doc.rows) {
-    bytes = doc.original
   } else {
-    bytes = writeTextTable(rows, t)
-    if (bytes.length > MAX_BYTES) throw tooLarge(t)
-    if (doc.container)
-      bytes = await encodeDatContainer(
-        bytes,
-        doc.container,
-        doc.container === 'GamekitData413'
-          ? (doc.crcProfile ?? getTextProfile(doc.profile).crcProfile)
-          : undefined,
-        onProgress,
-      )
+    const target = resolveDatExport(doc, options)
+    if (doc.original && doc.format === 'dat' && rows === doc.rows && target.preservesOriginal) {
+      bytes = doc.original
+    } else {
+      bytes = writeTextTable(rows, t)
+      if (bytes.length > MAX_BYTES) throw tooLarge(t)
+      if (target.container)
+        bytes = await encodeDatContainer(
+          bytes,
+          target.container,
+          target.crcProfile,
+          onProgress,
+          target.filename,
+        )
+    }
   }
   if (bytes.length > MAX_BYTES) throw tooLarge(t)
   return bytes
@@ -419,9 +494,40 @@ export const makeDocument = (
   format: Format,
   t: Translate,
   onProgress?: ProgressListener,
+  options?: DatExportOptions,
 ) =>
   source.kind === 'structured'
-    ? makeStructuredFile(source.doc, source.rows, format, t, onProgress)
+    ? makeStructuredFile(source.doc, source.rows, format, t, onProgress, options)
     : source.kind === 'text'
-      ? makeTextFile(source.doc, source.rows, format, t, onProgress)
-      : makeFile(source.doc, source.rows, format, t, onProgress)
+      ? makeTextFile(source.doc, source.rows, format, t, onProgress, options)
+      : makeFile(source.doc, source.rows, format, t, onProgress, options)
+
+/** Encrypted DAT output in the active profile is always GamekitData413;
+ * unencrypted output requires an explicit request. */
+export async function makeScrydeDocument(
+  source: ExportSource,
+  format: Format,
+  t: Translate,
+  onProgress?: ProgressListener,
+  options?: { filename: string; plain?: boolean },
+) {
+  const { doc } = source
+  validateScrydeLayout(doc, t)
+  const plain = options?.plain === true
+  return makeDocument(
+    source,
+    format,
+    t,
+    onProgress,
+    format === 'dat'
+      ? {
+          filename: options?.filename ?? (doc.format === 'dat' ? doc.name : filename(doc.name, 'dat')),
+          container: plain ? undefined : SCRYDE_DAT_CONTAINER,
+          crcProfile: plain
+            ? undefined
+            : ((doc.container === SCRYDE_DAT_CONTAINER ? doc.crcProfile : undefined) ??
+              scrydeCrcProfile(documentProfile(doc))),
+        }
+      : undefined,
+  )
+}

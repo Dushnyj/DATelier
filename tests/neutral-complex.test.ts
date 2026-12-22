@@ -1,7 +1,8 @@
+import { hasLocalDatFixtures } from './localFixture.ts'
+import { readLegacyGamekitFixture } from './legacyGamekitFixture.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { createDocument, isStructuredDocument, makeDocument, parseDocument } from '../src/documents.ts'
 import { decodeGamekit413WithProfile } from '../src/gamekit413.ts'
 import { originalNames, profileForFilename } from '../src/profiles.ts'
@@ -18,6 +19,8 @@ import {
   type StructuredRow,
 } from '../src/structuredTable.ts'
 import { diffStructured, mergeStructured, structuredGroups } from '../src/structuredComparison.ts'
+
+const fixtureTest = hasLocalDatFixtures ? test : test.skip
 
 const t = (_ru: string, en: string) => en
 const sha = (payload: Uint8Array) => createHash('sha256').update(payload).digest('hex')
@@ -143,85 +146,98 @@ const editFirst = (profile: StructuredProfileId, row: StructuredRow, originalPay
 }
 
 for (const [profile, filename, count, size, crc, hash] of fixtures) {
-  test(`${filename}: original full payload, exact row identities, and edited encrypted export`, async () => {
-    const original = await readFile(`public/originals/${filename}`)
-    const { payload, crcProfile } = await decodeGamekit413WithProfile(original)
-    assert.equal(crcProfile, crc)
-    assert.equal(payload.length, size)
-    assert.equal(sha(payload), hash)
-    assert.equal(getStructuredProfile(profile).filename, filename)
-    assert.ok(originalNames.some((name) => name.toLowerCase() === filename.toLowerCase()))
-    assert.equal(profileForFilename(filename.toUpperCase()), profile)
-    const doc = await parseDocument(filename, original, t)
-    assert.ok(isStructuredDocument(doc))
-    assert.equal(doc.profile, profile)
-    assert.equal(doc.crcProfile, crc)
-    assert.equal(doc.rows.length, count)
-    assert.equal(new Set(doc.rows.map((row) => row.id)).size, count)
-    assert.deepEqual(writeStructuredTable(doc.rows, profile, t), payload)
-    assert.deepEqual(await makeDocument({ kind: 'structured', doc, rows: doc.rows }, 'dat', t), original)
-    const changed = [editFirst(profile, doc.rows[0], payload), ...doc.rows.slice(1)]
-    const expected = writeStructuredTable(changed, profile, t)
-    assert.notDeepEqual(expected, payload)
-    if (profile === 'additionalitemgrp') {
-      // Only a single DWORD changes. The record count, ID and other 13 words remain intact.
-      const independent = Buffer.from(payload)
-      independent.writeUInt32LE(123456789, 4 + 13 * 4)
-      assert.deepEqual(Buffer.from(expected), independent)
-    }
-    const dat = await makeDocument({ kind: 'structured', doc, rows: changed }, 'dat', t)
-    const decoded = await decodeGamekit413WithProfile(dat)
-    assert.equal(decoded.crcProfile, crc)
-    assert.deepEqual(decoded.payload, expected)
-    assert.deepEqual(readStructuredTable(decoded.payload, profile, t), changed)
-    const reopened = await parseDocument(filename, dat, t)
-    assert.ok(isStructuredDocument(reopened))
-    assert.deepEqual(reopened.rows, changed)
-    // Compare and selected field transfer with nested lists/tuples detached from donor.
-    const differences = diffStructured(doc.rows, changed, structuredGroups(profile), profile)
-    assert.equal(differences.length, 1)
-    assert.deepEqual(mergeStructured(doc.rows, differences, profile), changed)
-    for (const format of ['json', 'txt'] as const) {
-      const text = await makeDocument({ kind: 'structured', doc, rows: changed }, format, t)
-      const imported = await parseDocument(filename.replace(/\.dat$/i, '.' + format), text, t)
-      assert.ok(isStructuredDocument(imported))
-      assert.equal(imported.profile, profile)
-      assert.equal(imported.crcProfile, crc)
-      assert.deepEqual(imported.rows, changed)
-    }
-  })
+  fixtureTest(
+    `${filename}: original full payload, exact row identities, and edited encrypted export`,
+    async () => {
+      const original = await readLegacyGamekitFixture(`fixtures/local/scryde-high-five/${filename}`)
+      const { payload, crcProfile } = await decodeGamekit413WithProfile(original)
+      assert.equal(crcProfile, crc)
+      assert.equal(payload.length, size)
+      assert.equal(sha(payload), hash)
+      assert.equal(getStructuredProfile(profile).filename, filename)
+      assert.ok(originalNames.some((name) => name.toLowerCase() === filename.toLowerCase()))
+      assert.equal(profileForFilename(filename.toUpperCase()), profile)
+      const doc = await parseDocument(filename, original, t)
+      assert.ok(isStructuredDocument(doc))
+      assert.equal(doc.profile, profile)
+      assert.equal(doc.crcProfile, crc)
+      assert.equal(doc.rows.length, count)
+      assert.equal(new Set(doc.rows.map((row) => row.id)).size, count)
+      assert.deepEqual(writeStructuredTable(doc.rows, profile, t), payload)
+      assert.deepEqual(await makeDocument({ kind: 'structured', doc, rows: doc.rows }, 'dat', t), original)
+      const changed = [editFirst(profile, doc.rows[0], payload), ...doc.rows.slice(1)]
+      const expected = writeStructuredTable(changed, profile, t)
+      assert.notDeepEqual(expected, payload)
+      if (profile === 'additionalitemgrp') {
+        // Only a single DWORD changes. The record count, ID and other 13 words remain intact.
+        const independent = Buffer.from(payload)
+        independent.writeUInt32LE(123456789, 4 + 13 * 4)
+        assert.deepEqual(Buffer.from(expected), independent)
+      }
+      const dat = await makeDocument({ kind: 'structured', doc, rows: changed }, 'dat', t)
+      const decoded = await decodeGamekit413WithProfile(dat)
+      assert.equal(decoded.crcProfile, crc)
+      assert.deepEqual(decoded.payload, expected)
+      assert.deepEqual(readStructuredTable(decoded.payload, profile, t), changed)
+      const reopened = await parseDocument(filename, dat, t)
+      assert.ok(isStructuredDocument(reopened))
+      assert.deepEqual(reopened.rows, changed)
+      // Compare and selected field transfer with nested lists/tuples detached from donor.
+      const differences = diffStructured(doc.rows, changed, structuredGroups(profile), profile)
+      assert.equal(differences.length, 1)
+      assert.deepEqual(mergeStructured(doc.rows, differences, profile), changed)
+      for (const format of ['json', 'txt'] as const) {
+        const text = await makeDocument({ kind: 'structured', doc, rows: changed }, format, t)
+        const imported = await parseDocument(filename.replace(/\.dat$/i, '.' + format), text, t)
+        assert.ok(isStructuredDocument(imported))
+        assert.equal(imported.profile, profile)
+        assert.equal(imported.crcProfile, crc)
+        assert.deepEqual(imported.rows, changed)
+      }
+    },
+  )
 }
 
-test('Recipe-c MAT2 count and pair members are validated without losing a duplicate recipe ID', async () => {
-  const recipe = await decodeGamekit413WithProfile(await readFile('public/originals/Recipe-c.dat'))
-  const rows = readStructuredTable(recipe.payload, 'recipe-c', t)
-  const duplicate = rows.filter((row) => row.values.id_recipe === 5008)
-  assert.equal(duplicate.length, 2)
-  assert.notEqual(duplicate[0].id, duplicate[1].id)
-  const row = createStructuredRow('recipe-c', [99999])
-  assert.deepEqual(row.values.materials, [])
-  assert.equal(Object.hasOwn(row.values, 'materials_count'), false)
-  const malformed = { ...row, values: { ...row.values, materials: [[1]] } }
-  assert.throws(() => validateStructuredRows([malformed], 'recipe-c', t))
-  const badMember = { ...row, values: { ...row.values, materials: [[1, 'a']] } }
-  assert.throws(() => validateStructuredRows([badMember], 'recipe-c', t))
-})
+fixtureTest(
+  'Recipe-c MAT2 count and pair members are validated without losing a duplicate recipe ID',
+  async () => {
+    const recipe = await decodeGamekit413WithProfile(
+      await readLegacyGamekitFixture('fixtures/local/scryde-high-five/Recipe-c.dat'),
+    )
+    const rows = readStructuredTable(recipe.payload, 'recipe-c', t)
+    const duplicate = rows.filter((row) => row.values.id_recipe === 5008)
+    assert.equal(duplicate.length, 2)
+    assert.notEqual(duplicate[0].id, duplicate[1].id)
+    const row = createStructuredRow('recipe-c', [99999])
+    assert.deepEqual(row.values.materials, [])
+    assert.equal(Object.hasOwn(row.values, 'materials_count'), false)
+    const malformed = { ...row, values: { ...row.values, materials: [[1]] } }
+    assert.throws(() => validateStructuredRows([malformed], 'recipe-c', t))
+    const badMember = { ...row, values: { ...row.values, materials: [[1, 'a']] } }
+    assert.throws(() => validateStructuredRows([badMember], 'recipe-c', t))
+  },
+)
 
-test('CharGrp preserves the last empty record and rejects missing/reordered positions and invalid fixed hair array length', async () => {
-  const source = await decodeGamekit413WithProfile(await readFile('public/originals/chargrp.dat'))
-  const rows = readStructuredTable(source.payload, 'chargrp', t)
-  assert.equal(rows.at(-1)?.id, '17')
-  assert.deepEqual(rows.at(-1)?.values.name, { text: '', mode: 'a', terminated: false })
-  assert.throws(() => validateStructuredRows(rows.slice(1), 'chargrp', t))
-  assert.throws(() => validateStructuredRows([...rows].reverse(), 'chargrp', t))
-  const invalid = { ...rows[0], values: { ...rows[0].values, hair_tab: [] } }
-  assert.throws(() => validateStructuredRows([invalid, ...rows.slice(1)], 'chargrp', t))
-  const fresh = createDocument('chargrp.dat', 'chargrp')
-  assert.ok(isStructuredDocument(fresh))
-  assert.equal(fresh.rows.length, 17)
-  assert.deepEqual(
-    fresh.rows.map((row) => row.id),
-    Array.from({ length: 17 }, (_, i) => String(i + 1)),
-  )
-  assert.ok(fresh.rows.every((row) => asArray(row.values.hair_tab).length === 300))
-})
+fixtureTest(
+  'CharGrp preserves the last empty record and rejects missing/reordered positions and invalid fixed hair array length',
+  async () => {
+    const source = await decodeGamekit413WithProfile(
+      await readLegacyGamekitFixture('fixtures/local/scryde-high-five/chargrp.dat'),
+    )
+    const rows = readStructuredTable(source.payload, 'chargrp', t)
+    assert.equal(rows.at(-1)?.id, '17')
+    assert.deepEqual(rows.at(-1)?.values.name, { text: '', mode: 'a', terminated: false })
+    assert.throws(() => validateStructuredRows(rows.slice(1), 'chargrp', t))
+    assert.throws(() => validateStructuredRows([...rows].reverse(), 'chargrp', t))
+    const invalid = { ...rows[0], values: { ...rows[0].values, hair_tab: [] } }
+    assert.throws(() => validateStructuredRows([invalid, ...rows.slice(1)], 'chargrp', t))
+    const fresh = createDocument('chargrp.dat', 'chargrp')
+    assert.ok(isStructuredDocument(fresh))
+    assert.equal(fresh.rows.length, 17)
+    assert.deepEqual(
+      fresh.rows.map((row) => row.id),
+      Array.from({ length: 17 }, (_, i) => String(i + 1)),
+    )
+    assert.ok(fresh.rows.every((row) => asArray(row.values.hair_tab).length === 300))
+  },
+)

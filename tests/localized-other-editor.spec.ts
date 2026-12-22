@@ -1,6 +1,7 @@
+import { fixtureBytes, chooseScrydeFixture } from './browserFixture.ts'
 import { test, expect, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
-import { decodeGamekit413WithProfile } from '../src/gamekit413.ts'
+import { decodeDatContainer } from '../src/datContainer.ts'
 import { readStructuredTable } from '../src/structuredTable.ts'
 import { readTextTable } from '../src/textTable.ts'
 
@@ -11,9 +12,7 @@ const field = (page: Page, key: string) => inspector(page).locator(`[data-field=
 
 async function open(page: Page, name: string) {
   await page.goto('./')
-  await page.locator('button.catalogGrid').filter({ hasText: name }).click()
-  await page.getByText('Оригинал из каталога проверен').waitFor()
-  await button(page, 'Редактировать оригинал').click()
+  await chooseScrydeFixture(page, name)
 }
 
 async function download(page: Page) {
@@ -23,7 +22,7 @@ async function download(page: Page) {
   const pending = page.waitForEvent('download', { timeout: 15000 })
   await dialog.getByRole('button', { name: 'Скачать', exact: true }).click()
   const file = await pending
-  return decodeGamekit413WithProfile(await readFile(await file.path()))
+  return decodeDatContainer(await readFile(await file.path()))
 }
 
 for (const locale of ['e', 'ru']) {
@@ -44,6 +43,7 @@ for (const locale of ['e', 'ru']) {
     await editor.getByRole('textbox').fill(word)
     await expect(list.getByRole('option', { selected: true })).toContainText(word)
     const saved = await download(page)
+    expect(saved.container).toBe('GamekitData413')
     expect(saved.crcProfile).toBe('Lineage2Ver413')
     expect(readTextTable(saved.payload, t)).toEqual([
       { id: 42, text: word, mode: locale === 'ru' ? 'u' : 'a', terminated: true },
@@ -54,7 +54,7 @@ for (const locale of ['e', 'ru']) {
     page,
   }) => {
     const name = `variationeffectgrp-${locale}.dat`
-    const original = await decodeGamekit413WithProfile(await readFile('public/originals/' + name))
+    const original = await decodeDatContainer(fixtureBytes(name))
     const rows = readStructuredTable(original.payload, 'variationeffectgrp', t)
     const target = rows.at(-1)!
     expect(target.id).toBe('4:4:16:50:10')
@@ -71,6 +71,7 @@ for (const locale of ['e', 'ru']) {
     await field(page, 'effect').getByRole('textbox').fill('GamekitEffect.datelier_test')
     await field(page, 'attribute').getByRole('textbox').fill('Проверено')
     const saved = await download(page)
+    expect(saved.container).toBe('GamekitData413')
     expect(saved.crcProfile).toBe('Lineage2Ver413')
     expect(readStructuredTable(saved.payload, 'variationeffectgrp', t)).toEqual(
       rows.map((row) =>
@@ -91,7 +92,7 @@ for (const locale of ['e', 'ru']) {
 
 test('creditgrp: edit exact resource and number fields; preserve all other credits', async ({ page }) => {
   const name = 'creditgrp-e.dat'
-  const original = await decodeGamekit413WithProfile(await readFile('public/originals/' + name))
+  const original = await decodeDatContainer(fixtureBytes(name))
   const rows = readStructuredTable(original.payload, 'creditgrp', t)
   await open(page, name)
   await expect(
@@ -104,6 +105,7 @@ test('creditgrp: edit exact resource and number fields; preserve all other credi
   await field(page, 'time').getByRole('textbox').fill('20')
   await field(page, 'align').getByRole('textbox').fill('7')
   const saved = await download(page)
+  expect(saved.container).toBe('GamekitData413')
   expect(saved.crcProfile).toBe('Lineage2Ver413')
   expect(readStructuredTable(saved.payload, 'creditgrp', t)).toEqual(
     rows.map((row, i) =>

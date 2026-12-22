@@ -1,10 +1,10 @@
 import { test, expect, type Page } from '@playwright/test'
-import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import path from 'node:path'
 import { blank, rgb, type Row } from '../src/model.ts'
 import { writePlain } from '../src/plain.ts'
 import { encodeGamekit413 } from '../src/gamekit413.ts'
+import { fixtureBytes, chooseScrydeFixture } from './browserFixture.ts'
+import { privateFixturePath } from './localFixture.ts'
 
 const browserIssues = new WeakMap<Page, string[]>()
 test.beforeEach(async ({ page }) => {
@@ -17,7 +17,9 @@ test.beforeEach(async ({ page }) => {
   page.on('request', (req) => {
     if (
       req.url().startsWith('http') &&
-      (!req.url().startsWith('http://127.0.0.1:4179/DATelier/') || req.method() !== 'GET')
+      (!req.url().startsWith('http://127.0.0.1:4179/DATelier/') ||
+        req.method() !== 'GET' ||
+        /(?:\/originals\/|\.dat(?:[?#]|$))/i.test(req.url()))
     )
       issues.push(req.url())
   })
@@ -26,9 +28,11 @@ test.beforeEach(async ({ page }) => {
 })
 test.afterEach(async ({ page }) => expect(browserIssues.get(page)).toEqual([]))
 
-async function exported(page: Page, fmt: 'dat' | 'json' | 'txt') {
+async function exported(page: Page, fmt: 'dat' | 'json' | 'txt', plain = false) {
   await btn(page, 'Скачать').click()
   await page.getByRole('combobox', { name: 'Формат', exact: true }).selectOption(fmt)
+  if (fmt === 'dat' && plain)
+    await page.getByRole('combobox', { name: 'Контейнер', exact: true }).selectOption('plain')
   const downloading = page.waitForEvent('download')
   await page.locator('dialog').getByRole('button', { name: 'Скачать', exact: true }).click()
   const file = await downloading
@@ -584,20 +588,15 @@ test('comparison has one dense virtual scroll and selects all matches including 
   await expect(page.getByLabel('ID 1000', { exact: true })).toBeChecked()
 })
 
-test('catalog SystemMsg EN and RU can be compared directly without opening a second editing session', async ({
+test('local SystemMsg EN and RU can be compared directly without opening a second editing session', async ({
   page,
 }) => {
-  test.skip(
-    !existsSync('public/originals/systemmsg-e.dat') || !existsSync('public/originals/systemmsg-ru.dat'),
-    'Only the index is included in this build.',
-  )
-  await btn(page, 'Редактировать оригинал').click()
+  await chooseScrydeFixture(page, 'systemmsg-e.dat')
   await expect(page.locator('#row-0')).toBeVisible()
   await btn(page, 'Сравнить').click()
-  const source = page.getByRole('combobox', { name: 'Источник сравнения', exact: true })
-  await source.selectOption('catalog:systemmsg-e.dat')
+  await chooseScrydeFixture(page, 'systemmsg-e.dat', 'Открыть второй файл')
   await expect(page.getByText('Выбранные поля совпадают', { exact: true })).toBeVisible()
-  await source.selectOption('catalog:systemmsg-ru.dat')
+  await chooseScrydeFixture(page, 'systemmsg-ru.dat', 'Другой файл')
   const row = comparisonRow(page, 0)
   await expect(row.locator('[data-side="base"]')).toContainText('You have been disconnected')
   await expect(row.locator('[data-side="other"]')).toContainText('Соединение с сервером')
@@ -665,10 +664,10 @@ test('comparison takes a snapshot of current edits in an opened document without
   await switchSession(sourceName)
   await expect(chat).toHaveValue('Правка после создания снимка')
 })
-test('catalog only exposes supported originals without read-only or hash panels', async ({ page }) => {
+test('local-first home shows supported file types, not bundled originals', async ({ page }) => {
   const toggle = page.locator('#file-toggle')
-  await expect(toggle).toHaveText('systemmsg-e.dat')
-  await expect(page.locator('button.catalogGrid > span:first-child')).toHaveText([
+  await expect(toggle).toHaveText('Поддерживаемые DAT')
+  const expected = [
     'systemmsg-e.dat',
     'systemmsg-ru.dat',
     'sysstring-e.dat',
@@ -747,40 +746,31 @@ test('catalog only exposes supported originals without read-only or hash panels'
     'armorgrp.dat',
     'weapongrp.dat',
     'Npcgrp.dat',
-  ])
-  await expect(page.locator('.sourcePane h2')).toHaveText('systemmsg-e.dat')
+  ]
+    .map((name) => name.toLowerCase())
+    .sort()
+  const actual = await page.locator('button.catalogGrid > span:first-child').allTextContents()
+  expect(actual.map((name) => name.trim().toLowerCase()).sort()).toEqual(expected)
+  await expect(page.locator('.selectedType h3')).toHaveText('systemmsg-e.dat')
   await expect(page.locator('.row')).toHaveCount(0)
-  await expect(page.locator('body')).not.toContainText(/демо|demo/i)
-  await toggle.click()
-  await expect(page.locator('#dat-list [role=option]')).toHaveCount(78)
-  await page.locator('.fileSearch input').fill('systemmsg')
-  await expect(page.locator('#dat-list [role=option]')).toHaveCount(2)
-  await page.keyboard.press('ArrowDown')
-  await page.keyboard.press('Enter')
-  await expect(toggle).toHaveText('systemmsg-ru.dat')
-  await expect(page.locator('.sourcePane h2')).toHaveText('systemmsg-ru.dat')
+  await expect(page.locator('body')).toContainText('Scryde High Five')
+  await expect(page.locator('body')).toContainText('GamekitData413')
+  await expect(page.locator('.catalogHead')).not.toContainText('Размер')
+  await expect(btn(page, 'Скачать оригинал')).toHaveCount(0)
+  await expect(btn(page, 'Редактировать оригинал')).toHaveCount(0)
+  await expect(btn(page, 'Открыть файл')).toBeEnabled()
   await expect(page.locator('.sourcePane')).not.toContainText(/Только чтение|Сверка с оригиналом|SHA-256/)
-  await expect(btn(page, 'Проверить копию')).toHaveCount(0)
-  await expect(page.locator('input[aria-label="Check DAT"]')).toHaveCount(0)
+  await toggle.click()
+  await expect(page.locator('#dat-list [role=option]')).toHaveCount(1)
+  await page.keyboard.press('Escape')
   await page.locator('#catalog-search').fill('systemmsg')
   await expect(page.locator('button.catalogGrid')).toHaveCount(2)
-  if (existsSync('public/originals/systemmsg-ru.dat')) {
-    await expect(page.getByText(/Оригинал из каталога проверен/)).toBeVisible()
-    const pending = page.waitForEvent('download')
-    await btn(page, 'Скачать оригинал').click()
-    const actual = await readFile(await (await pending).path())
-    const filename = path.resolve('public/originals/systemmsg-ru.dat')
-    expect(actual.equals(await readFile(filename))).toBe(true)
-    await page.locator('button.catalogGrid').first().click()
-    await expect(toggle).toHaveText('systemmsg-e.dat')
-    await input(page).setInputFiles({
-      name: 'armorgrp.dat',
-      mimeType: 'application/octet-stream',
-      buffer: Buffer.from('ActiveAnticheatCrypt'),
-    })
-    await expect(page.getByRole('alert')).toBeVisible()
-    await expect(toggle).toHaveText('systemmsg-e.dat')
-  } else await expect(page.getByText(/только индекс/)).toBeVisible()
+  await page.locator('#catalog-search').press('Enter')
+  await page.locator('button.catalogGrid').filter({ hasText: 'systemmsg-ru.dat' }).click()
+  await expect(page.locator('.selectedType h3')).toHaveText('systemmsg-ru.dat')
+  await btn(page, 'Создать документ').click()
+  await expect(page.getByRole('dialog').getByLabel('Имя файла')).toHaveValue('systemmsg-ru.dat')
+  await page.keyboard.press('Escape')
 })
 
 for (const [name, expected, updated] of [
@@ -788,9 +778,9 @@ for (const [name, expected, updated] of [
   ['systemmsg-ru.dat', 'Соединение с сервером', 'Соединение с сервером потеряно. Проверка DATelier.'],
 ] as const) {
   test(`open, edit and export an encrypted ${name} without changing its original`, async ({ page }) => {
-    const originalPath = path.resolve('public/originals', name)
-    test.skip(!existsSync(originalPath), 'Only the index is included in this build.')
-    const original = await readFile(originalPath)
+    const original = fixtureBytes(name)
+    const originalPath = privateFixturePath(name)
+    const sourceBytes = await readFile(originalPath)
     await chooseFile(page, { name, mimeType: 'application/octet-stream', buffer: original })
     await expect(page.locator('#file-toggle')).toHaveText(name)
     await expect(page.locator('.sourcePane')).toHaveCount(0)
@@ -811,7 +801,7 @@ for (const [name, expected, updated] of [
     const encrypted = await readFile(await downloaded.path())
     expect(encrypted.subarray(0, 28).toString('utf16le')).toBe('GamekitData413')
     expect(encrypted.equals(original)).toBe(false)
-    expect(await readFile(originalPath)).toEqual(original)
+    expect(await readFile(originalPath)).toEqual(sourceBytes)
 
     await chooseFile(page, {
       name: downloaded.suggestedFilename(),
@@ -823,7 +813,7 @@ for (const [name, expected, updated] of [
     await expect(chat).toHaveValue(updated)
     await expect(page.getByLabel('Цвет', { exact: true })).toHaveValue('#123456')
 
-    // An invalid copy of the same original must not be sent to the catalog or overwrite the editor.
+    // An invalid copy of the same original must not overwrite the editor.
     const corrupted = Buffer.from(original)
     corrupted[corrupted.length - 8] ^= 1
     await chooseFile(page, { name, mimeType: 'application/octet-stream', buffer: corrupted })
@@ -833,30 +823,24 @@ for (const [name, expected, updated] of [
   })
 }
 
-test('a bundled SystemMsg original opens an independent encrypted editing session', async ({ page }) => {
+test('reopening the same local filename creates an independent editing session', async ({ page }) => {
   const name = 'systemmsg-e.dat'
-  test.skip(
-    !existsSync(path.resolve('public/originals', name)),
-    'Only the index is included in this build.',
-  )
-  await expect(page.locator('.sourcePane h2')).toHaveText(name)
-  await btn(page, 'Редактировать оригинал').click()
-  await expect(page.locator('.sourcePane')).toHaveCount(0)
-  await page.locator('#row-0').click()
+  const rows = [{ ...blank(1), message: 'Unmodified local message' }]
+  const file = await comparisonDat(name, rows)
+  await chooseFile(page, file)
   const chat = page.getByLabel('Сообщение в чате')
-  await expect(chat).toHaveValue(/You have been disconnected/)
+  await expect(chat).toHaveValue(rows[0].message)
   await chat.fill('Independent editing session')
-
+  await chooseFile(page, file)
+  await expect(chat).toHaveValue(rows[0].message)
   await page.locator('#file-toggle').click()
-  await page.locator('#dat-list').getByRole('option', { name, exact: true }).click()
-  await expect(page.locator('.sourcePane h2')).toHaveText(name)
-  await expect(btn(page, 'Скачать оригинал')).toBeEnabled()
-  await page.locator('#file-toggle').click()
-  await page.locator('.fileOption.local').filter({ hasText: name }).getByRole('option').click()
+  const matchingSessions = page.locator('.fileOption.local').filter({ hasText: name }).getByRole('option')
+  await expect(matchingSessions).toHaveCount(2)
+  await matchingSessions.first().click()
   await expect(chat).toHaveValue('Independent editing session')
-  await btn(page, 'Скачать').click()
-  await expect(page.getByRole('combobox', { name: 'Формат', exact: true })).toHaveValue('dat')
-  await expect(page.locator('dialog select option:checked')).toContainText('GamekitData413')
+  const saved = await exported(page, 'dat')
+  expect(saved.name).toBe(name)
+  expect(saved.buffer.subarray(0, 28).toString('utf16le')).toBe('GamekitData413')
 })
 
 test('invalid inputs never overwrite current data; add, search, remove, recover, language change', async ({
@@ -944,7 +928,7 @@ test('changing files preserves each edit, selection and undo stack', async ({ pa
   await expect(chat).toHaveValue('Сообщение 1000')
   await expect(btn(page, 'Отменить (Ctrl+Z)')).toBeDisabled()
   await page.keyboard.press('Control+p')
-  await page.locator('#dat-list').getByRole('option', { name: 'systemmsg-ru.dat' }).click()
+  await page.locator('#dat-list').getByRole('option', { name: 'Поддерживаемые DAT', exact: true }).click()
   await expect(page.locator('.sourcePane')).toBeVisible()
   await page.locator('#file-toggle').click()
   await page.locator('.fileOption.local').filter({ hasText: 'messages.txt' }).getByRole('option').click()
@@ -1001,7 +985,7 @@ test('position, variable substitution and chat are independent of stored placeho
   await expect(page.locator('.floating')).toHaveCount(0)
   await expect(page.locator('.bubble')).toContainText('128')
 })
-test('creating and exporting a document never modifies the selected original', async ({ page }) => {
+test('creating and exporting a document uses the supported GamekitData413 profile', async ({ page }) => {
   await btn(page, 'Новый документ').click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toContainText('High Five (Scryde)')
@@ -1021,22 +1005,22 @@ test('creating and exporting a document never modifies the selected original', a
   await chooseFile(page, file)
   await expect(page.getByLabel('Сообщение в чате')).toHaveValue('Одна строка')
   await page.locator('#file-toggle').click()
-  await page.locator('#dat-list').getByRole('option', { name: 'systemmsg-e.dat', exact: true }).click()
+  await page.locator('#dat-list').getByRole('option', { name: 'Поддерживаемые DAT', exact: true }).click()
   await expect(page.locator('.sourcePane')).toBeVisible()
 })
 
-test('a same-name plain DAT stays separate from the catalog, is editable and reopens', async ({ page }) => {
+test('a local plain DAT is editable and defaults to encrypted GamekitData413 on save', async ({ page }) => {
   await editTable(page)
-  const original = await exported(page, 'dat')
+  const original = await exported(page, 'dat', true)
+  expect(original.buffer.subarray(0, 28).toString('utf16le')).not.toBe('GamekitData413')
   await chooseFile(page, { ...original, name: 'systemmsg-ru.dat' })
   await page.locator('#row-1004').click()
   const text = page.getByLabel('Сообщение на экране')
   await text.fill('Обновлено: $s1')
   await page.locator('#file-toggle').click()
-  await page.locator('.fileSearch input').fill('systemmsg-ru.dat')
-  await expect(page.locator('#dat-list [role=option]')).toHaveCount(2)
-  await page.locator('#dat-list').getByRole('option', { name: 'systemmsg-ru.dat', exact: true }).click()
-  await expect(page.locator('.sourcePane h2')).toHaveText('systemmsg-ru.dat')
+  await page.locator('#dat-list').getByRole('option', { name: 'Поддерживаемые DAT', exact: true }).click()
+  await page.locator('button.catalogGrid').filter({ hasText: 'systemmsg-ru.dat' }).click()
+  await expect(page.locator('.selectedType h3')).toHaveText('systemmsg-ru.dat')
   await btn(page, 'Создать документ').click()
   await expect(page.getByLabel('Имя файла')).toHaveValue('systemmsg-ru.dat')
   await page.keyboard.press('Escape')
@@ -1050,6 +1034,7 @@ test('a same-name plain DAT stays separate from the catalog, is editable and reo
   const file = await exported(page, 'dat')
   expect(file.name).toBe('systemmsg-ru.dat')
   expect(file.buffer.equals(original.buffer)).toBe(false)
+  expect(file.buffer.subarray(0, 28).toString('utf16le')).toBe('GamekitData413')
   await chooseFile(page, file)
   await page.locator('#row-1004').click()
   await expect(text).toHaveValue('Обновлено: $s1')

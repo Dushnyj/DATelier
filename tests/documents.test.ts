@@ -1,6 +1,8 @@
+import { hasLocalDatFixtures } from './localFixture.ts'
+import { readLegacyGamekitFixture } from './legacyGamekitFixture.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import {
   createDocument,
   compatible,
@@ -16,6 +18,8 @@ import { originalNames, profileForFilename, textProfiles, type TextProfileId } f
 import { blankTextRow, patchText, type TextRow } from '../src/textTable.ts'
 import { session, workspaceReducer, snapshot, unsaved } from '../src/Workspace.ts'
 import { blank } from '../src/model.ts'
+
+const fixtureTest = hasLocalDatFixtures ? test : test.skip
 
 const t = (_ru: string, en: string) => en
 const counts = { sysstring: 3674, npcstring: 6341, classinfo: 12, instantzonedata: 187, obscene: 0 }
@@ -34,12 +38,12 @@ test('registry exposes the supported EN/RU families and handles edited filenames
 for (const profile of Object.keys(textProfiles) as TextProfileId[]) {
   for (const lang of ['e', 'ru']) {
     const name = profile + '-' + lang + '.dat'
-    const path = new URL('../public/originals/' + name, import.meta.url)
-    test(
+    const path = new URL('../fixtures/local/scryde-high-five/' + name, import.meta.url)
+    fixtureTest(
       name + ': routes, edits, exports and reopens encrypted DAT, JSON and TSV',
       { skip: !existsSync(path) },
       async () => {
-        const source = new Uint8Array(readFileSync(path))
+        const source = new Uint8Array(readLegacyGamekitFixture(path))
         const doc = await parseDocument(name, source, t)
         assert.ok(isTextDocument(doc))
         assert.equal(doc.profile, profile)
@@ -116,8 +120,18 @@ test('TSV round-trips escaped controls, literal backslashes and exact empty ASCF
   const parsed = await parseDocument('npcstring-ru.txt', tsv, t)
   assert.ok(isTextDocument(parsed))
   assert.deepEqual(parsed.rows, rows)
-  await assert.rejects(parseDocument('classinfo-ru.txt', tsv, t))
-  await assert.rejects(parseDocument('rename.tsv', tsv, t), ProfileRequiredError)
+  const renamed = await parseDocument('rename.tsv', tsv, t)
+  assert.ok(isTextDocument(renamed))
+  assert.equal(renamed.profile, 'npcstring')
+  assert.equal(renamed.container, 'Lineage2Ver413')
+  assert.deepEqual(renamed.rows, rows)
+  const misleading = await parseDocument('classinfo-ru.txt', tsv, t)
+  assert.ok(isTextDocument(misleading))
+  assert.equal(misleading.profile, 'npcstring')
+  const metadataFree = new TextEncoder().encode(
+    new TextDecoder().decode(tsv).split('\n').slice(1).join('\n'),
+  )
+  await assert.rejects(parseDocument('rename.tsv', metadataFree, t), ProfileRequiredError)
   const utf16 = new Uint8Array(
     Buffer.concat([Buffer.from([255, 254]), Buffer.from(new TextDecoder().decode(tsv), 'utf16le')]),
   )

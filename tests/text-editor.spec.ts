@@ -1,6 +1,5 @@
+import { fixtureBytes, chooseScrydeFixture } from './browserFixture.ts'
 import { test, expect, type Page } from '@playwright/test'
-import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
 import { decodeGamekit413 } from '../src/gamekit413.ts'
 import { readTextTable, writeTextTable, type TextRow } from '../src/textTable.ts'
 
@@ -26,13 +25,11 @@ for (const [profile, field, count] of profiles) {
   for (const language of ['e', 'ru'] as const) {
     const name = `${profile}-${language}.dat`
     test(`${name} opens in the shared ID/ASCF editor`, async ({ page }) => {
-      test.skip(!existsSync(`public/originals/${name}`), 'Original assets are not included in this build.')
-      const rows = readTextTable(await decodeGamekit413(await readFile(`public/originals/${name}`)), t)
+      const rows = readTextTable(await decodeGamekit413(fixtureBytes(name)), t)
       expect(rows).toHaveLength(count)
       const first = rows[0]
       await page.goto('./')
-      await page.locator('button.catalogGrid').filter({ hasText: name }).click()
-      await btn(page, 'Редактировать оригинал').click()
+      await chooseScrydeFixture(page, name)
       await expect(editor(page)).toBeVisible()
       await expect(editor(page).locator('.idTag')).toHaveText(`#${first.id}`)
       await expect(editor(page).locator('.textSchema code')).toHaveText(`${field} · ASCF`)

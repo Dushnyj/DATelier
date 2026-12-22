@@ -1,7 +1,7 @@
+import { fixtureBytes, chooseScrydeFixture } from './browserFixture.ts'
 import { test, expect, type Page } from '@playwright/test'
-import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { decodeGamekit413WithProfile } from '../src/gamekit413.ts'
+import { decodeDatContainer } from '../src/datContainer.ts'
 import { readStructuredTable, structuredText } from '../src/structuredTable.ts'
 import { getStructuredProfile, type StructuredProfileId } from '../src/structuredProfiles.ts'
 
@@ -12,19 +12,16 @@ const table = (page: Page) => page.locator('.structuredDictionary')
 const field = (page: Page, key: string) => editor(page).locator('[data-field="' + key + '"]')
 async function original(profile: StructuredProfileId, locale: string) {
   const name = profile + '-' + locale + '.dat'
-  const { payload, crcProfile } = await decodeGamekit413WithProfile(
-    await readFile('public/originals/' + name),
-  )
-  return { rows: readStructuredTable(payload, profile, t), crcProfile }
+  const { payload, container } = await decodeDatContainer(fixtureBytes(name))
+  return { rows: readStructuredTable(payload, profile, t), container }
 }
 async function library(page: Page, name: string) {
   await page.goto('./')
   await page.locator('button.catalogGrid').filter({ hasText: name }).click()
 }
 async function open(page: Page, name: string) {
-  await library(page, name)
-  await page.getByText('Оригинал из каталога проверен').waitFor()
-  await button(page, 'Редактировать оригинал').click()
+  await page.goto('./')
+  await chooseScrydeFixture(page, name)
   await editor(page).waitFor()
 }
 async function download(page: Page) {
@@ -36,7 +33,7 @@ async function download(page: Page) {
   const file = await pending
   return {
     name: file.suggestedFilename(),
-    ...(await decodeGamekit413WithProfile(await readFile(await file.path()))),
+    ...(await decodeDatContainer(await readFile(await file.path()))),
   }
 }
 async function select(page: Page, id: string) {
@@ -60,7 +57,6 @@ for (const [profile, count] of fixtures)
     test(
       name + ' opens in the common structured editor with exact identity and summary',
       async ({ page }) => {
-        test.skip(!existsSync('public/originals/' + name), 'Original assets are not included.')
         const { rows } = await original(profile, lang)
         const schema = getStructuredProfile(profile)
         await open(page, name)
@@ -101,13 +97,12 @@ for (const [profile, count] of fixtures)
 test('CastleName preserves all raw territory resources and original CRC; identical locales compare without phantom changes', async ({
   page,
 }) => {
-  test.skip(!existsSync('public/originals/castlename-ru.dat'), 'Original assets are not included.')
   const base = (await original('castlename', 'ru')).rows
   const index = base.findIndex((r) => r.id === '81')
   const before = base[index]
   await open(page, 'castlename-ru.dat')
   await button(page, 'Сравнить').click()
-  await page.getByRole('combobox', { name: 'Источник сравнения' }).selectOption('catalog:castlename-e.dat')
+  await chooseScrydeFixture(page, 'castlename-e.dat', 'Открыть второй файл')
   await expect(page.getByText('Выбранные поля совпадают', { exact: true })).toBeVisible()
   await button(page, 'Редактор').click()
   await select(page, '81')
@@ -122,6 +117,7 @@ test('CastleName preserves all raw territory resources and original CRC; identic
   const newResource = 'patch.New_territory_icon'
   await field(page, 'extra1').locator('textarea').fill(newResource)
   const file = await download(page)
+  expect(file.container).toBe('GamekitData413')
   expect(file.crcProfile).toBe('Lineage2Ver413')
   const actual = readStructuredTable(file.payload, 'castlename', t)
   const values = { ...before.values, extra1: { text: newResource, mode: 'a' as const, terminated: true } }
@@ -152,6 +148,7 @@ test('new CastleName records and duplicates suggest fresh nbr without changing p
   await add('4')
   await expect(field(page, 'nbr').locator('input')).toHaveValue('2')
   const file = await download(page)
+  expect(file.container).toBe('GamekitData413')
   expect(file.crcProfile).toBe('Lineage2Ver413')
   const rows = readStructuredTable(file.payload, 'castlename', t)
   expect(rows.map((r) => [r.id, r.values.nbr, r.values.tag])).toEqual([
@@ -165,23 +162,12 @@ test('new CastleName records and duplicates suggest fresh nbr without changing p
 test('StaticObject comparison transfers actual EN Unicode by ID without changing the legacy CRC profile', async ({
   page,
 }) => {
-  test.skip(!existsSync('public/originals/staticobject-ru.dat'), 'Original assets are not included.')
   const left = (await original('staticobject', 'ru')).rows
   const right = (await original('staticobject', 'e')).rows
   const donor = right.find((r) => r.id === '17220001')!
   await open(page, 'staticobject-ru.dat')
   await button(page, 'Сравнить').click()
-  const source = page.getByRole('combobox', { name: 'Источник сравнения' })
-  expect(await source.locator('option').allTextContents()).toEqual(
-    expect.arrayContaining([
-      expect.stringContaining('staticobject-e.dat'),
-      expect.stringContaining('staticobject-ru.dat'),
-    ]),
-  )
-  expect(await source.locator('option').allTextContents()).not.toEqual(
-    expect.arrayContaining([expect.stringContaining('castlename')]),
-  )
-  await source.selectOption('catalog:staticobject-e.dat')
+  await chooseScrydeFixture(page, 'staticobject-e.dat', 'Открыть второй файл')
   await page.locator('#list-query').fill('17220001')
   const row = page.locator('.compare-row[data-id="17220001"]')
   await expect(row).toBeVisible()
@@ -197,6 +183,7 @@ test('StaticObject comparison transfers actual EN Unicode by ID without changing
   await button(page, 'Редактор').click()
   await expect(field(page, 'name').locator('textarea')).toHaveValue('Clan Hall Door')
   const file = await download(page)
+  expect(file.container).toBe('GamekitData413')
   expect(file.crcProfile).toBe('Lineage2Ver413')
   expect(readStructuredTable(file.payload, 'staticobject', t)).toEqual(
     left.map((r) => (r.id === donor.id ? donor : r)),
@@ -218,6 +205,7 @@ test('ServerName creates a zero server ID using the declared key, independent ta
   await editor(page).getByRole('button', { name: 'Параметры', exact: true }).click()
   await expect(field(page, 'tag').locator('input')).toHaveValue('1')
   const file = await download(page)
+  expect(file.container).toBe('GamekitData413')
   expect(file.crcProfile).toBe('GamekitData413')
   const rows = readStructuredTable(file.payload, 'servername', t)
   expect(rows).toEqual([

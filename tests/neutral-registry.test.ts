@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readdirSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { originalNames, profileForFilename } from '../src/profiles.ts'
 import { getStructuredProfile, isStructuredProfile } from '../src/structuredProfiles.ts'
 import {
@@ -13,10 +13,11 @@ import {
 import { diffStructured, mergeStructured, structuredGroups } from '../src/structuredComparison.ts'
 const t = (_ru: string, en: string) => en
 
-test('all 78 originals have exact case-insensitive routing, including neutral filenames and Recipe-c projects', () => {
-  const files = readdirSync(new URL('../public/originals/', import.meta.url)).filter((name) =>
-    /\.dat$/i.test(name),
+test('all 78 supported filenames have exact case-insensitive routing, including neutral filenames and Recipe-c projects', () => {
+  const records: { name: string }[] = JSON.parse(
+    readFileSync(new URL('./fixtures/library-catalog.json', import.meta.url), 'utf8'),
   )
+  const files = records.map((record) => record.name)
   assert.deepEqual([...originalNames].sort(), files.map((name) => name.toLowerCase()).sort())
   for (const filename of files) {
     const profile = profileForFilename(filename)

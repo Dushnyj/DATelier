@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
-import { decodeGamekit413WithProfile } from '../src/gamekit413.ts'
+import { decodeDatContainer } from '../src/datContainer.ts'
 import { readStructuredTable } from '../src/structuredTable.ts'
 const t = (_ru: string, en: string) => en
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -47,7 +47,8 @@ test('create and duplicate skills by ID + level, export all formats and choose a
   await nameInput(page).fill('Второй уровень')
   const dat = await download(page, 'dat')
   expect(dat.name).toBe('skillname-ru.dat')
-  const decoded = await decodeGamekit413WithProfile(dat.bytes)
+  const decoded = await decodeDatContainer(dat.bytes)
+  expect(decoded.container).toBe('GamekitData413')
   expect(decoded.crcProfile).toBe('GamekitData413')
   const rows = readStructuredTable(decoded.payload, 'skillname', t)
   expect(rows.map((r) => r.id)).toEqual(['99:1', '99:2'])

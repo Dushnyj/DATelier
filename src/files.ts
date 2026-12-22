@@ -20,14 +20,15 @@ import {
   detectDatContainer,
   decodeDatContainer,
   encodeDatContainer,
+  unsupportedDatHeader,
   validContainer,
   type DatContainer,
 } from './datContainer.ts'
+import { resolveDatExport, type DatExportOptions } from './datExport.ts'
 
 const header =
   'id\tUNK_0\tmessage\tgroup\trgba[0]\trgba[1]\trgba[2]\trgba[3]\titem_sound\tsys_msg_ref\tUNK_1[0]\tUNK_1[1]\tUNK_1[2]\tUNK_1[3]\tUNK_1[4]\tsub_msg\ttype'
 export const systemTsvPrefix = '#DATelier\tsystemmsg\t'
-const lineageSystemTsvHeader = systemTsvPrefix + 'Interlude\tLineage2Ver413\t-'
 const utf8 = new TextEncoder()
 type TableFormat = {
   encoding: 'utf8' | 'utf8bom' | 'utf16'
@@ -37,6 +38,8 @@ type TableFormat = {
 }
 export type DocumentFile = {
   name: string
+  /** Filename used when decoding the original binary, including protocol 121. */
+  sourceFilename?: string
   layout: Layout
   rows: Row[]
   format: Format
@@ -82,8 +85,26 @@ function readTable(text: string, encoding: TableFormat['encoding'], t: Translate
   const eol = text.includes('\r\n') ? '\r\n' : '\n'
   const last = text.match(/(?:\r?\n)+$/)?.[0] ?? ''
   const lines = text.slice(0, text.length - last.length).split(/\r?\n/)
-  const container = lines[0] === lineageSystemTsvHeader ? ('Lineage2Ver413' as const) : undefined
-  if (container) lines.shift()
+  const hasMetadata = lines[0]?.startsWith(systemTsvPrefix)
+  let container: DatContainer | undefined
+  let crcProfile: GamekitCrcProfile | undefined
+  if (hasMetadata) {
+    const [signature, kind, layout, physical, crc, ...extra] = (lines.shift() ?? '').split('\t')
+    const parsedContainer = physical === '-' ? undefined : physical
+    const parsedCrc = crc === '-' ? undefined : crc
+    if (
+      signature !== '#DATelier' ||
+      kind !== 'systemmsg' ||
+      layout !== 'Interlude' ||
+      physical === undefined ||
+      crc === undefined ||
+      extra.length ||
+      !validContainer(parsedContainer, parsedCrc)
+    )
+      throw Error(t('Некорректные данные контейнера SystemMsg.', 'Invalid SystemMsg container metadata.'))
+    container = parsedContainer as DatContainer | undefined
+    crcProfile = parsedCrc as GamekitCrcProfile | undefined
+  }
   const columns = lines.shift()
   if (columns !== header || lines.length > MAX_ROWS)
     throw Error(
@@ -102,12 +123,12 @@ function readTable(text: string, encoding: TableFormat['encoding'], t: Translate
     } catch {
       throw Error(
         t('Некорректная запись SystemMsg, строка ', 'Invalid SystemMsg record, line ') +
-          (i + (container ? 3 : 2)),
+          (i + (hasMetadata ? 3 : 2)),
       )
     }
   })
   validate(rows, 'Interlude', t)
-  return { rows, container, table: { encoding, eol, last, raw } }
+  return { rows, container, crcProfile, table: { encoding, eol, last, raw } }
 }
 function recordCells(r: Row) {
   const field = (k: StringKey) => r[modeKey(k)] + ',' + r[k] + (r[k] ? '\\0' : '')
@@ -153,9 +174,13 @@ function writeTable(doc: DocumentFile, rows: Row[], t: Translate) {
     return fresh.join('\t')
   })
   const text =
-    [...(doc.container === 'Lineage2Ver413' ? [lineageSystemTsvHeader] : []), header, ...lines].join(
-      table?.eol ?? '\n',
-    ) + (table?.last ?? '\n')
+    [
+      ...(doc.container
+        ? [systemTsvPrefix + 'Interlude\t' + doc.container + '\t' + (doc.crcProfile ?? '-')]
+        : []),
+      header,
+      ...lines,
+    ].join(table?.eol ?? '\n') + (table?.last ?? '\n')
   if (table?.encoding === 'utf16') {
     const out = new Uint8Array(2 + text.length * 2),
       view = new DataView(out.buffer)
@@ -205,15 +230,18 @@ function readProject(text: string, t: Translate) {
 export async function parseFile(name: string, data: Uint8Array, t: Translate): Promise<DocumentFile> {
   if (data.length > MAX_BYTES || !data.length)
     throw Error(t('Нужен непустой файл до 32 МБ.', 'Choose a non-empty file up to 32 MB.'))
+  const unsupported = unsupportedDatHeader(data)
+  if (unsupported)
+    throw Error(t('Неподдерживаемый контейнер DAT: ', 'Unsupported DAT container: ') + unsupported)
   if (detectDatContainer(data)) {
-    const { payload, container, crcProfile } = await decodeDatContainer(data)
+    const { payload, container, crcProfile } = await decodeDatContainer(data, name)
     let records
     try {
       records = readPlain(payload, t, container === 'GamekitData413' ? 'Interlude' : undefined)
     } catch (e) {
       throw Error(container + ': ' + (e as Error).message)
     }
-    return { name, format: 'dat', container, crcProfile, ...records, original: data }
+    return { name, sourceFilename: name, format: 'dat', container, crcProfile, ...records, original: data }
   }
   const utf16 = data[0] === 255 && data[1] === 254
   const encoding = utf16
@@ -237,7 +265,7 @@ export async function parseFile(name: string, data: Uint8Array, t: Translate): P
     if (start.startsWith('{')) return { name, format: 'json', ...readProject(text, t) }
     return { name, format: 'txt', layout: 'Interlude', ...readTable(text, encoding, t) }
   }
-  return { name, format: 'dat', ...readPlain(data, t), original: data }
+  return { name, sourceFilename: name, format: 'dat', ...readPlain(data, t), original: data }
 }
 
 export async function makeFile(
@@ -246,10 +274,12 @@ export async function makeFile(
   format: Format,
   t: Translate,
   onProgress?: ProgressListener,
+  options?: DatExportOptions,
 ) {
   validate(rows, doc.layout, t)
   if (!validContainer(doc.container, doc.crcProfile)) throw Error('Invalid DAT container metadata.')
-  if (doc.container === 'GamekitData413' && doc.layout !== 'Interlude')
+  const target = format === 'dat' ? resolveDatExport(doc, options) : undefined
+  if ((target ? target.container : doc.container) === 'GamekitData413' && doc.layout !== 'Interlude')
     throw Error(
       t(
         'GamekitData413: нужна структура SystemMsg High Five (Scryde).',
@@ -270,12 +300,22 @@ export async function makeFile(
         2,
       ) + '\n',
     )
-  else if (doc.original && rows === doc.rows && doc.format === 'dat') bytes = doc.original
-  else {
-    bytes = writePlain(rows, doc.layout)
-    if (bytes.length > MAX_BYTES) throw tooLarge()
-    if (doc.container) bytes = await encodeDatContainer(bytes, doc.container, doc.crcProfile, onProgress)
-  }
+  else if (target) {
+    if (doc.original && rows === doc.rows && doc.format === 'dat' && target.preservesOriginal) {
+      bytes = doc.original
+    } else {
+      bytes = writePlain(rows, doc.layout)
+      if (bytes.length > MAX_BYTES) throw tooLarge()
+      if (target.container)
+        bytes = await encodeDatContainer(
+          bytes,
+          target.container,
+          target.crcProfile,
+          onProgress,
+          target.filename,
+        )
+    }
+  } else throw Error('Unsupported export format.')
   if (bytes.length > MAX_BYTES) throw tooLarge()
   return bytes
 }

@@ -1,49 +1,34 @@
-import { useEffect, useRef, useState } from 'react'
-import { CheckCircle2, Files, FileText, FilePlus2, ArrowUpRight, LoaderCircle } from 'lucide-react'
-import { category, originals, prettySize, language, type Original } from './catalog.ts'
-import { Query, AlertLine, useT } from './ui.tsx'
+import { useState } from 'react'
+import { Files, FileText, FilePlus2, FileUp, ShieldCheck } from 'lucide-react'
+import { category, supportedFiles, language, type SupportedFile } from './catalog.ts'
+import { SCRYDE_DAT_CONTAINER } from './documents.ts'
+import { profileLabel } from './profiles.ts'
+import { Query, useT } from './ui.tsx'
 
-export type OriginalStatus = { name: string; file?: File; error?: string }
 interface Props {
-  item: Original
-  status?: OriginalStatus
+  item: SupportedFile
   select: (s: string) => void
   pick: () => void
   create: () => void
-  edit: () => void
   busy: boolean
 }
 
-export function Library({ item, status, select, pick, create, edit, busy }: Props) {
+export function Library({ item, select, pick, create, busy }: Props) {
   const t = useT(),
     [q, setQ] = useState(''),
     [locale, setLocale] = useState('')
-  const active = status?.name === item.name ? status : undefined
-  const filtered = originals.filter(
+  const filtered = supportedFiles.filter(
     (o) =>
       (!locale || language(o.name) === locale) &&
       [o.name, category(o.name, t)].join(' ').toLowerCase().includes(q.trim().toLowerCase()),
   )
-  const list = useRef<HTMLDivElement>(null)
-  const current = useRef(item.name)
-  useEffect(() => {
-    if (item.name !== current.current) {
-      current.current = item.name
-      if (!filtered.find((o) => o.name === item.name)) {
-        setQ('')
-        setLocale('')
-      }
-    }
-  }, [item.name, filtered])
-  useEffect(() => {
-    const frame = requestAnimationFrame(() =>
-      list.current?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' }),
-    )
-    return () => cancelAnimationFrame(frame)
-  }, [item.name])
   return (
     <>
-      <section className="panel fileList" aria-label={t('Оригиналы', 'Originals')}>
+      <section className="panel fileList" aria-label={t('Поддерживаемые DAT', 'Supported DAT files')}>
+        <div className="supportedHeading">
+          <h2>{t('Поддерживаемые DAT', 'Supported DAT files')}</h2>
+          <span>{supportedFiles.length}</span>
+        </div>
         <div className="toolbar">
           <Query
             id="catalog-search"
@@ -54,7 +39,7 @@ export function Library({ item, status, select, pick, create, edit, busy }: Prop
             }}
           />
           <div className="segments">
-            {['', ...new Set(originals.map((o) => language(o.name)))].map((v) => (
+            {['', 'EN', 'RU', '—'].map((v) => (
               <button key={v} aria-pressed={v === locale} onClick={() => setLocale(v)}>
                 {v || t('Все', 'All')}
               </button>
@@ -67,9 +52,8 @@ export function Library({ item, status, select, pick, create, edit, busy }: Prop
           </span>
           <span>{t('Категория', 'Category')}</span>
           <span>{t('Язык', 'Lang')}</span>
-          <span>{t('Размер', 'Size')}</span>
         </div>
-        <div className="fileScroller" ref={list}>
+        <div className="fileScroller">
           {filtered.map((f) => (
             <button
               key={f.name}
@@ -83,7 +67,6 @@ export function Library({ item, status, select, pick, create, edit, busy }: Prop
               </span>
               <span>{category(f.name, t)}</span>
               <span>{language(f.name)}</span>
-              <span>{prettySize(f.bytes)}</span>
             </button>
           ))}
           {!filtered.length && (
@@ -94,47 +77,55 @@ export function Library({ item, status, select, pick, create, edit, busy }: Prop
           )}
         </div>
       </section>
-      <section className="panel sourcePane" aria-label={t('Выбранный файл', 'Selected file')}>
-        <div className="panelHead">
-          <FileText />
-          <h2>{item.name}</h2>
-          <span className="spacer" />
-          <span className="quiet">{language(item.name)}</span>
-        </div>
+      <section className="panel sourcePane" aria-label={t('Начало работы', 'Getting started')}>
         <div className="sourceScroll">
-          <div className="sourceLine">
-            <b>{category(item.name, t)}</b>
-            <span>{prettySize(item.bytes)}</span>
+          <div className="buildBadge">
+            <i className="dot" />
+            <strong>Scryde High Five</strong>
+            <code>{SCRYDE_DAT_CONTAINER}</code>
           </div>
-          {item.tag === 'Lineage2Ver413' && (
-            <p className="muted">{t('Стандартный контейнер', 'Standard container')} · Lineage2Ver413</p>
-          )}
-          {!active && (
-            <p className="inline">
-              <LoaderCircle />
-              {t('Загрузка…', 'Loading…')}
+          <div className="localOpen">
+            <div className="localOpenIcon">
+              <FileUp />
+            </div>
+            <h2>{t('Откройте DAT-файл', 'Open a DAT file')}</h2>
+            <p>
+              {t(
+                'Выберите файл на компьютере или перетащите его в окно. Тип таблицы определяется при открытии.',
+                'Choose a file on your computer or drop it here. The table type is identified on import.',
+              )}
             </p>
-          )}
-          {active?.error && <AlertLine msg={active.error} />}
-          {active?.file && (
-            <p className="verified">
-              <CheckCircle2 />
-              {t('Оригинал из каталога проверен', 'Catalog original verified')}
-            </p>
-          )}
-          <div className="quickActions">
-            <button className="primary" disabled={!active?.file || busy} onClick={edit}>
+            <button className="primary" onClick={pick} disabled={busy}>
+              <FileUp />
+              {t('Открыть локальный DAT', 'Open local DAT')}
+            </button>
+            <span className="quiet localOpenFormats">DAT · JSON · TXT/TSV</span>
+          </div>
+          <div className="sourceSelection">
+            <div className="sourceLine">
+              <span>{t('Выбранный формат', 'Selected format')}</span>
+              <span className="quiet">{language(item.name)}</span>
+            </div>
+            <div className="selectedType">
               <FileText />
-              {t('Редактировать оригинал', 'Edit original')}
-            </button>
-            <button className="outline" onClick={pick} disabled={busy}>
-              <ArrowUpRight />
-              {t('Открыть таблицу', 'Open table')}
-            </button>
-            <button className="plain" onClick={create}>
+              <div>
+                <h3>{item.name}</h3>
+                <span>{profileLabel(item.profile, t)}</span>
+              </div>
+            </div>
+            <button className="outline" onClick={create} disabled={busy}>
               <FilePlus2 />
               {t('Создать документ', 'New document')}
             </button>
+          </div>
+          <div className="localPrivacy">
+            <ShieldCheck />
+            <p>
+              {t(
+                'Файлы остаются на вашем устройстве. В списке представлены только поддерживаемые форматы, а не файлы игрового клиента.',
+                'Files stay on your device. The list describes supported formats, not stored game client files.',
+              )}
+            </p>
           </div>
         </div>
       </section>

@@ -1,20 +1,17 @@
+import { fixtureBytes, chooseScrydeFixture } from './browserFixture.ts'
 import { test, expect, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { getStructuredProfile, type StructuredProfileId } from '../src/structuredProfiles.ts'
-import { decodeGamekit413WithProfile } from '../src/gamekit413.ts'
+import { decodeDatContainer } from '../src/datContainer.ts'
 import { readStructuredTable, structuredFieldText } from '../src/structuredTable.ts'
 
 const t = (_ru: string, en: string) => en
 async function open(page: Page, profile: StructuredProfileId) {
   const schema = getStructuredProfile(profile)
-  const { payload } = await decodeGamekit413WithProfile(
-    await readFile(`public/originals/${schema.filename}`),
-  )
+  const { payload } = await decodeDatContainer(fixtureBytes(schema.filename!))
   const rows = readStructuredTable(payload, profile, t)
   await page.goto('./')
-  await page.locator('button.catalogGrid').filter({ hasText: schema.filename! }).click()
-  await page.getByText('Оригинал из каталога проверен').waitFor()
-  await page.getByRole('button', { name: 'Редактировать оригинал', exact: true }).click()
+  await chooseScrydeFixture(page, schema.filename!)
   const selected = page.locator('.structuredDictionary').getByRole('option', { selected: true })
   await expect(selected).toHaveAttribute('aria-setsize', String(rows.length))
   await expect(selected).toHaveAttribute('data-record-key', rows[0].id)
@@ -101,7 +98,7 @@ test('SkillSoundGrp: duplicating and deleting an occurrence keeps the physical d
   const dialog = page.getByRole('dialog')
   const download = page.waitForEvent('download', { timeout: 90000 })
   await dialog.getByRole('button', { name: 'Скачать', exact: true }).click()
-  const { payload } = await decodeGamekit413WithProfile(await readFile(await (await download).path()))
+  const { payload } = await decodeDatContainer(await readFile(await (await download).path()))
   const reopened = readStructuredTable(payload, profile, t)
   expect(reopened).toHaveLength(rows.length)
   const occurrences = reopened.filter((row) => row.values.skill_id === 8 && row.values.skill_level === 1)

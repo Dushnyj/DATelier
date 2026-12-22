@@ -1,7 +1,7 @@
+import { fixtureBytes, chooseScrydeFixture } from './browserFixture.ts'
 import { test, expect, type Page } from '@playwright/test'
-import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { decodeGamekit413WithProfile } from '../src/gamekit413.ts'
+import { decodeDatContainer } from '../src/datContainer.ts'
 import { floatToBits, formatFloat32, readStructuredTable, structuredText } from '../src/structuredTable.ts'
 import { getStructuredProfile, type StructuredProfileId } from '../src/structuredProfiles.ts'
 
@@ -14,17 +14,13 @@ const record = (page: Page, key: string) => table(page).locator('[data-record-ke
 
 async function original(profile: StructuredProfileId, locale: string) {
   const name = profile + '-' + locale + '.dat'
-  const { payload, crcProfile } = await decodeGamekit413WithProfile(
-    await readFile('public/originals/' + name),
-  )
-  return { rows: readStructuredTable(payload, profile, t), crcProfile }
+  const { payload, container, crcProfile } = await decodeDatContainer(fixtureBytes(name))
+  return { rows: readStructuredTable(payload, profile, t), container, crcProfile }
 }
 
 async function open(page: Page, name: string) {
   await page.goto('./')
-  await page.locator('button.catalogGrid').filter({ hasText: name }).click()
-  await page.getByText('Оригинал из каталога проверен').waitFor()
-  await button(page, 'Редактировать оригинал').click()
+  await chooseScrydeFixture(page, name)
   await editor(page).waitFor()
 }
 
@@ -35,7 +31,7 @@ async function download(page: Page) {
   const pending = page.waitForEvent('download', { timeout: 15000 })
   await dialog.getByRole('button', { name: 'Скачать', exact: true }).click()
   const file = await pending
-  return decodeGamekit413WithProfile(await readFile(await file.path()))
+  return decodeDatContainer(await readFile(await file.path()))
 }
 
 const fixtures = [
@@ -49,7 +45,6 @@ for (const [profile, count] of fixtures)
   for (const lang of ['e', 'ru']) {
     const name = profile + '-' + lang + '.dat'
     test(name + ': opens with exact record count and editable values', async ({ page }) => {
-      test.skip(!existsSync('public/originals/' + name), 'Original assets are not included.')
       const { rows } = await original(profile, lang)
       const schema = getStructuredProfile(profile)
       await open(page, name)
@@ -80,7 +75,6 @@ for (const [profile, count] of fixtures)
   }
 
 test('Float32 drafts preserve bits, negative zero and NaN payload through DAT export', async ({ page }) => {
-  test.skip(!existsSync('public/originals/huntingzone-e.dat'), 'Original assets are not included.')
   const base = await original('huntingzone', 'e')
   await open(page, 'huntingzone-e.dat')
   const x = field(page, 'loc_x')
@@ -110,6 +104,7 @@ test('Float32 drafts preserve bits, negative zero and NaN payload through DAT ex
   await field(page, 'loc_z').locator('.structuredFloatDecimal').press('Enter')
   await expect(field(page, 'loc_z').locator('.structuredFloatHex')).toHaveValue('3FC00000')
   const file = await download(page)
+  expect(file.container).toBe(base.container)
   expect(file.crcProfile).toBe(base.crcProfile)
   const expected = base.rows.map((row, i) =>
     i === 0
@@ -128,7 +123,6 @@ test('Float32 drafts preserve bits, negative zero and NaN payload through DAT ex
 })
 
 test('ActionName edits signed counted category list without touching other records', async ({ page }) => {
-  test.skip(!existsSync('public/originals/actionname-e.dat'), 'Original assets are not included.')
   const base = await original('actionname', 'e')
   const recordToEdit = base.rows.reduce((longest, row) =>
     (row.values.c as number[]).length > (longest.values.c as number[]).length ? row : longest,
@@ -164,6 +158,7 @@ test('ActionName edits signed counted category list without touching other recor
     .click()
   await expect(array).toHaveAttribute('data-count', String(originalList.length + 1))
   const file = await download(page)
+  expect(file.container).toBe(base.container)
   expect(file.crcProfile).toBe(base.crcProfile)
   expect(readStructuredTable(file.payload, 'actionname', t)).toEqual(
     base.rows.map((row) =>
@@ -177,7 +172,6 @@ test('ActionName edits signed counted category list without touching other recor
 test('CommandName lists aliases sharing numeric keys and applies one collision-checked rename', async ({
   page,
 }) => {
-  test.skip(!existsSync('public/originals/commandname-e.dat'), 'Original assets are not included.')
   const base = await original('commandname', 'e')
   await open(page, 'commandname-e.dat')
   const numberColumn = table(page).locator('.structuredRecord.head .keyColumn')
@@ -211,6 +205,7 @@ test('CommandName lists aliases sharing numeric keys and applies one collision-c
   await expect(editor(page).locator('.idTag')).toContainText('attack_custom')
   await expect(editor(page).locator('.idTag')).not.toContainText('@')
   const file = await download(page)
+  expect(file.container).toBe(base.container)
   expect(file.crcProfile).toBe(base.crcProfile)
   const actual = readStructuredTable(file.payload, 'commandname', t)
   expect(actual).toEqual(

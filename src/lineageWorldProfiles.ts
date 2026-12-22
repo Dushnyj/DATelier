@@ -1,6 +1,8 @@
 import { field, type StructuredDescriptor, type StructuredGroup } from './structuredSchema.ts'
 
 // Standard Lineage2Ver413 tables, verified with the original Scryde DDFs.
+// New Gamekit envelopes use canonical CRC, because the reference files had
+// standard envelopes and cannot establish a legacy Gamekit checksum convention.
 // Unknown fields retain their physical types; their game semantics are not inferred.
 const uint = (key: string, ru: string, en: string, group: StructuredGroup = 'basic') =>
   field(key, [ru, en], 'uint', group)
@@ -17,8 +19,7 @@ export const lineageWorldProfiles = {
     id: 'additionaleffect',
     filename: 'additionaleffect.dat',
     label: ['Дополнительные эффекты', 'Additional effects'],
-    crcProfile: 'Lineage2Ver413',
-    defaultContainer: 'Lineage2Ver413',
+    crcProfile: 'GamekitData413',
     keyFields: ['val'],
     summaryField: 'name',
     fields: [uint('val', 'ID эффекта', 'Effect ID'), text('name', 'Ресурс эффекта', 'Effect resource')],
@@ -26,8 +27,7 @@ export const lineageWorldProfiles = {
   zonename: {
     id: 'zonename',
     label: ['Названия зон', 'Zone names'],
-    crcProfile: 'Lineage2Ver413',
-    defaultContainer: 'Lineage2Ver413',
+    crcProfile: 'GamekitData413',
     keyFields: ['nbr'],
     summaryField: 'zone_name',
     secondaryField: 'map',
@@ -48,8 +48,7 @@ export const lineageWorldProfiles = {
   questname: {
     id: 'questname',
     label: ['Названия и описания квестов', 'Quest names and descriptions'],
-    crcProfile: 'Lineage2Ver413',
-    defaultContainer: 'Lineage2Ver413',
+    crcProfile: 'GamekitData413',
     // Both locales store a unique row per quest and progression stage.
     // The UINT stage may contain the genuine sentinel 4294967295.
     keyFields: ['quest_id', 'quest_prog'],

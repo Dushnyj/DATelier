@@ -1,6 +1,7 @@
+import { fixtureBytes, chooseScrydeFixture } from './browserFixture.ts'
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
-import { decodeGamekit413WithProfile } from '../src/gamekit413.ts'
+import { decodeDatContainer } from '../src/datContainer.ts'
 import { readStructuredTable } from '../src/structuredTable.ts'
 import type { StructuredProfileId } from '../src/structuredProfiles.ts'
 
@@ -13,27 +14,32 @@ const selected = (page: Page) => table(page).getByRole('option', { selected: tru
 
 async function open(page: Page, name: string) {
   await page.goto('./')
-  await page.locator('button.catalogGrid').filter({ hasText: name }).click()
-  await page.getByText('Оригинал из каталога проверен').waitFor()
-  await button(page, 'Редактировать оригинал').click()
+  await chooseScrydeFixture(page, name)
   await expect(inspector(page)).toBeVisible()
 }
 
 async function original(name: string, profile: StructuredProfileId) {
-  const { payload, crcProfile } = await decodeGamekit413WithProfile(
-    await readFile('public/originals/' + name),
-  )
-  return { rows: readStructuredTable(payload, profile, t), crcProfile }
+  const { payload, container, crcProfile } = await decodeDatContainer(fixtureBytes(name))
+  return { rows: readStructuredTable(payload, profile, t), container, crcProfile }
 }
 
-async function download(page: Page, profile: StructuredProfileId, crcProfile: string) {
+async function download(
+  page: Page,
+  profile: StructuredProfileId,
+  crcProfile: 'GamekitData413' | 'Lineage2Ver413' | undefined,
+) {
   await button(page, 'Скачать').click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('combobox', { name: 'Формат', exact: true }).selectOption('dat')
   const pending = page.waitForEvent('download', { timeout: 15000 })
   await dialog.getByRole('button', { name: 'Скачать', exact: true }).click()
   const file = await pending
-  const { payload, crcProfile: crc } = await decodeGamekit413WithProfile(await readFile(await file.path()))
+  const {
+    payload,
+    container,
+    crcProfile: crc,
+  } = await decodeDatContainer(await readFile(await file.path()))
+  expect(container).toBe('GamekitData413')
   expect(crc).toBe(crcProfile)
   return readStructuredTable(payload, profile, t)
 }

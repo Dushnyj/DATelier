@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
-import { decodeGamekit413WithProfile } from '../src/gamekit413.ts'
+import { decodeDatContainer } from '../src/datContainer.ts'
 import { readTextTable, writeTextTable } from '../src/textTable.ts'
 
 const t = (_ru: string, en: string) => en
@@ -42,7 +42,9 @@ test('renamed ID/ASCF file requires explicit identity and keeps it in JSON', asy
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
-test('new text document from catalog exports client DAT and a reopenable TSV', async ({ page }) => {
+test('new text document from supported schemas exports client DAT and a reopenable TSV', async ({
+  page,
+}) => {
   await page.goto('./')
   await page.locator('button.catalogGrid').filter({ hasText: 'classinfo-ru.dat' }).click()
   await button(page, 'Новый документ').click()
@@ -59,7 +61,8 @@ test('new text document from catalog exports client DAT and a reopenable TSV', a
   await text(page).fill(value)
   const dat = await download(page, 'dat')
   expect(dat.name).toBe('classinfo-ru.dat')
-  const decoded = await decodeGamekit413WithProfile(dat.bytes)
+  const decoded = await decodeDatContainer(dat.bytes)
+  expect(decoded.container).toBe('GamekitData413')
   expect(decoded.crcProfile).toBe('Lineage2Ver413')
   expect(readTextTable(decoded.payload, t)).toEqual([{ id: 1, text: value, mode: 'u', terminated: true }])
   await open(page, dat.name, dat.bytes)

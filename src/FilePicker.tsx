@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Database, ChevronDown, Check, Search, X, FileText } from 'lucide-react'
-import { category, language, originals } from './catalog.ts'
+
 import { documentProfile } from './documents.ts'
 import { profileLabel } from './profiles.ts'
-import { unsaved, type Workspace } from './Workspace.ts'
+import { DEFAULT, unsaved, type Workspace } from './Workspace.ts'
 import { useT, HintButton } from './ui.tsx'
 
 interface Props {
@@ -19,6 +19,8 @@ export function FilePicker({ workspace: { sessions, active }, change, closeTab }
   const root = useRef<HTMLDivElement>(null),
     toggle = useRef<HTMLButtonElement>(null)
   const selected = sessions.find((i) => i.key === active)
+  const homeLabel = t('Поддерживаемые DAT', 'Supported DAT files')
+  const selectedKey = selected?.key ?? DEFAULT
   const entries = [
     ...sessions.map((s, i) => ({
       key: s.key,
@@ -28,14 +30,14 @@ export function FilePicker({ workspace: { sessions, active }, change, closeTab }
       detail: t('Открыт', 'Open') + ' ' + (i + 1),
       dirty: unsaved(s.history),
     })),
-    ...originals.map((o) => ({
-      key: o.name,
-      name: o.name,
+    {
+      key: DEFAULT,
+      name: homeLabel,
       local: false,
-      category: category(o.name, t),
-      detail: language(o.name),
+      category: 'Scryde High Five',
+      detail: '',
       dirty: false,
-    })),
+    },
   ]
   const filtered = entries.filter((e) =>
     [e.name, e.detail, e.category].join(' ').toLowerCase().includes(query.toLowerCase().trim()),
@@ -89,20 +91,20 @@ export function FilePicker({ workspace: { sessions, active }, change, closeTab }
         ref={toggle}
         aria-expanded={open}
         aria-haspopup="listbox"
-        aria-label={t('Выбрать файл', 'Select file') + ': ' + (selected?.file.name ?? active)}
+        aria-label={t('Выбрать файл', 'Select file') + ': ' + (selected?.file.name ?? homeLabel)}
         onClick={() => {
           setQuery('')
           setCursor(
             Math.max(
               0,
-              entries.findIndex((e) => e.key === active),
+              entries.findIndex((e) => e.key === selectedKey),
             ),
           )
           setOpen(!open)
         }}
       >
         {selected ? <FileText /> : <Database />}
-        <strong>{selected?.file.name ?? active}</strong>
+        <strong>{selected?.file.name ?? homeLabel}</strong>
         {selected && unsaved(selected.history) && <i className="unsaved" />}
         <ChevronDown />
       </button>
@@ -136,11 +138,11 @@ export function FilePicker({ workspace: { sessions, active }, change, closeTab }
                 <button
                   id={'opt-' + i}
                   role="option"
-                  aria-selected={active === entry.key}
+                  aria-selected={selectedKey === entry.key}
                   aria-label={entry.name + (entry.local ? ' · ' + entry.detail : '')}
                   onClick={() => choose(entry.key)}
                 >
-                  {active === entry.key ? <Check /> : entry.local ? <FileText /> : <i />}
+                  {selectedKey === entry.key ? <Check /> : entry.local ? <FileText /> : <Database />}
                   <span>{entry.name}</span>
                   {entry.dirty && <i className="unsaved" />}
                   <small>{entry.detail}</small>

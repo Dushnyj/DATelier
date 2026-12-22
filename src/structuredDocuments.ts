@@ -4,9 +4,11 @@ import {
   detectDatContainer,
   decodeDatContainer,
   encodeDatContainer,
+  unsupportedDatHeader,
   validContainer,
   type DatContainer,
 } from './datContainer.ts'
+import { resolveDatExport, type DatExportOptions } from './datExport.ts'
 import {
   getStructuredProfile,
   isStructuredProfile,
@@ -26,6 +28,8 @@ export const structuredTsvPrefix = '#DATelier\tstructured\t'
 export type StructuredDocumentFile = {
   kind: 'structured'
   name: string
+  /** Filename used when decoding the original binary, including protocol 121. */
+  sourceFilename?: string
   profile: StructuredProfileId
   rows: StructuredRow[]
   format: Format
@@ -43,9 +47,19 @@ export async function parseStructuredDat(
   profile: StructuredProfileId,
   t: Translate,
 ): Promise<StructuredDocumentFile> {
-  const base = { name, kind: 'structured' as const, profile, format: 'dat' as const, original: data }
+  const unsupported = unsupportedDatHeader(data)
+  if (unsupported)
+    throw Error(t('Неподдерживаемый контейнер DAT: ', 'Unsupported DAT container: ') + unsupported)
+  const base = {
+    name,
+    sourceFilename: name,
+    kind: 'structured' as const,
+    profile,
+    format: 'dat' as const,
+    original: data,
+  }
   if (detectDatContainer(data)) {
-    const { payload, container, crcProfile } = await decodeDatContainer(data)
+    const { payload, container, crcProfile } = await decodeDatContainer(data, name)
     return {
       ...base,
       rows: readStructuredTable(payload, profile, t),
@@ -134,22 +148,24 @@ export async function makeStructuredFile(
   format: Format,
   t: Translate,
   onProgress?: ProgressListener,
+  options?: DatExportOptions,
 ) {
   validateStructuredRows(rows, doc.profile, t)
   if (!validContainer(doc.container, doc.crcProfile)) throw invalid(t)
   let bytes: Uint8Array
   if (format === 'dat') {
-    if (doc.original && doc.format === 'dat' && rows === doc.rows) return doc.original
+    const target = resolveDatExport(doc, options)
+    if (doc.original && doc.format === 'dat' && rows === doc.rows && target.preservesOriginal)
+      return doc.original
     bytes = writeStructuredTable(rows, doc.profile, t)
     if (bytes.length > MAX_BYTES) throw invalid(t)
-    if (doc.container)
+    if (target.container)
       bytes = await encodeDatContainer(
         bytes,
-        doc.container,
-        doc.container === 'GamekitData413'
-          ? (doc.crcProfile ?? getStructuredProfile(doc.profile).crcProfile)
-          : undefined,
+        target.container,
+        target.crcProfile,
         onProgress,
+        target.filename,
       )
   } else {
     let output: string

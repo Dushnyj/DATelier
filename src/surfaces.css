@@ -172,7 +172,7 @@ dialog article {
     width: 32px;
   }
   .catalogGrid {
-    grid-template-columns: minmax(0, 1fr) 44px 72px;
+    grid-template-columns: minmax(0, 1fr) 50px;
   }
   .catalogGrid > span:nth-child(2) {
     display: none;
@@ -278,8 +278,7 @@ dialog article {
     flex: 1;
   }
   .workspace:not(.detail) .inspector,
-  .workspace.detail .dictionary,
-  .workspace.originalView .fileList {
+  .workspace.detail .dictionary {
     display: none;
   }
   .inspector,
@@ -296,8 +295,75 @@ dialog article {
   .status > span {
     gap: 6px;
   }
+  .workspace.supportedView {
+    flex-direction: column;
+  }
+  .workspace.supportedView .sourcePane {
+    flex: none;
+    order: -1;
+    max-height: 53%;
+    border-bottom: 1px solid var(--line);
+  }
   .sourceScroll {
-    padding: 14px;
+    padding: 12px 14px;
+    gap: 10px;
+  }
+  .localOpen {
+    display: grid;
+    grid-template-columns: 35px minmax(0, 1fr);
+    gap: 6px 10px;
+    padding: 10px;
+    text-align: left;
+  }
+  .localOpenIcon {
+    width: 35px;
+    height: 35px;
+    border-radius: 8px;
+  }
+  .localOpenIcon svg {
+    width: 19px;
+    height: 19px;
+  }
+  .localOpen h2 {
+    font-size: 16px;
+  }
+  .localOpen p,
+  .localOpen .primary {
+    grid-column: 1 / -1;
+  }
+  .localOpen p {
+    margin: 0;
+    max-width: none;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .localOpenFormats {
+    display: none;
+  }
+  .sourceSelection {
+    padding: 10px;
+    gap: 7px;
+  }
+  .sourceSelection > .outline {
+    width: 100%;
+  }
+  .localPrivacy {
+    font-size: 11px;
+    line-height: 1.4;
+  }
+  .catalogGrid {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 42px;
+    padding-inline: 8px;
+    gap: 4px;
+  }
+  button.catalogGrid svg {
+    margin-right: 5px;
+  }
+  .supportedHeading {
+    min-height: 38px;
+  }
+  .statusContainer {
+    display: none;
   }
 }
 @media (max-width: 600px), (min-width: 821px) and (max-width: 980px) {
@@ -460,6 +526,22 @@ dialog article {
   gap: 7px;
   color: var(--muted);
   font-size: 12px;
+}
+.exportFilenameHint {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0.65rem 0.8rem;
+  border-inline-start: 2px solid var(--accent);
+  border-radius: var(--sm);
+  background: #ffffff06;
+  color: var(--soft);
+  font-size: 0.9rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.exportFilenameHint strong {
+  color: #f2f1fc;
 }
 .exportProgress > span {
   display: flex;

@@ -1,6 +1,7 @@
+import { fixtureBytes, chooseScrydeFixture } from './browserFixture.ts'
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
-import { decodeGamekit413WithProfile } from '../src/gamekit413.ts'
+import { decodeDatContainer } from '../src/datContainer.ts'
 import { readStructuredTable, type StructuredRow } from '../src/structuredTable.ts'
 import { getStructuredProfile, type StructuredProfileId } from '../src/structuredProfiles.ts'
 
@@ -13,9 +14,7 @@ const array = (page: Page, key: string) => field(page, key).locator('.structured
 
 async function open(page: Page, name: string) {
   await page.goto('./')
-  await page.locator('button.catalogGrid').filter({ hasText: name }).click()
-  await page.getByText('Оригинал из каталога проверен').waitFor()
-  await button(page, 'Редактировать оригинал').click()
+  await chooseScrydeFixture(page, name)
 }
 async function tab(page: Page, name: string) {
   const control = inspector(page).getByRole('button', { name, exact: true })
@@ -41,11 +40,11 @@ async function download(page: Page, profile: StructuredProfileId) {
   await dialog.getByRole('button', { name: 'Скачать', exact: true }).click()
   const file = await pending
   expect(file.suggestedFilename()).toBe(getStructuredProfile(profile).filename)
-  const result = await decodeGamekit413WithProfile(await readFile(await file.path()))
+  const result = await decodeDatContainer(await readFile(await file.path()))
   return { ...result, rows: readStructuredTable(result.payload, profile, t) }
 }
 async function original(name: string, profile: StructuredProfileId) {
-  const result = await decodeGamekit413WithProfile(await readFile('public/originals/' + name))
+  const result = await decodeDatContainer(fixtureBytes(name))
   return { ...result, rows: readStructuredTable(result.payload, profile, t) }
 }
 function change(rows: StructuredRow[], id: string, patch: StructuredRow['values']) {
@@ -71,6 +70,7 @@ test('Recipe-c: editable material pairs and generated count preserve other recip
   await pair.nth(1).fill('3')
   await field(page, 'materials_extra').getByRole('textbox').fill('1')
   const saved = await download(page, profile)
+  expect(saved.container).toBe(source.container)
   expect(saved.crcProfile).toBe(source.crcProfile)
   expect(saved.rows).toEqual(
     change(source.rows, '1', {
@@ -106,6 +106,7 @@ test('CharGrp: fixed record and hair counts; edit appearance and variable sound 
   await sounds.getByRole('button', { name: 'Элемент', exact: true }).click()
   await sounds.locator('.structuredArrayRow').last().getByRole('textbox').fill('Test.AttackSound')
   const saved = await download(page, profile)
+  expect(saved.container).toBe(source.container)
   expect(saved.crcProfile).toBe(source.crcProfile)
   expect(saved.rows).toEqual(
     change(source.rows, '1', {
@@ -134,6 +135,7 @@ test('etcitemgrp: fixed icon array and independently counted texture resource li
   await textures.getByRole('button', { name: 'Элемент', exact: true }).click()
   await textures.locator('.structuredArrayRow').last().getByRole('textbox').fill('Test.Texture')
   const saved = await download(page, profile)
+  expect(saved.container).toBe(source.container)
   expect(saved.crcProfile).toBe(source.crcProfile)
   expect(saved.rows).toEqual(
     change(source.rows, '17', {
@@ -158,6 +160,7 @@ test('AdditionalItemgrp: raw UINT field edit preserves all other bytes and origi
   const saved = await download(page, profile)
   const expected = Buffer.from(source.payload)
   expected.writeUInt32LE(123456789, 4 + 13 * 4)
+  expect(saved.container).toBe(source.container)
   expect(saved.crcProfile).toBe(source.crcProfile)
   expect(Buffer.from(saved.payload)).toEqual(expected)
   expect(saved.rows).toEqual(change(source.rows, '17', { word_13: 123456789 }))

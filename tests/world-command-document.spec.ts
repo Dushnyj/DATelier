@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
-import { decodeGamekit413WithProfile } from '../src/gamekit413.ts'
+import { decodeDatContainer } from '../src/datContainer.ts'
 import { readStructuredTable } from '../src/structuredTable.ts'
 import { getStructuredProfile } from '../src/structuredProfiles.ts'
 import { parseDocument, isStructuredDocument } from '../src/documents.ts'
@@ -61,7 +61,8 @@ test('new and duplicated command aliases may share exact numeric id/nbr, but nev
     { id: '@attack', values: { nbr: 9, id: 8, name: { text: 'attack', mode: 'a', terminated: true } } },
   ]
   const dat = await download(page, 'dat')
-  const decoded = await decodeGamekit413WithProfile(dat.bytes)
+  const decoded = await decodeDatContainer(dat.bytes)
+  expect(decoded.container).toBe('GamekitData413')
   expect(decoded.crcProfile).toBe('Lineage2Ver413')
   expect(readStructuredTable(decoded.payload, 'commandname', t)).toEqual(expected)
   for (const format of ['json', 'txt'] as const) {

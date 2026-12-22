@@ -1,15 +1,41 @@
-import { test, expect } from '@playwright/test'
-import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
-import { createHash } from 'node:crypto'
+import { expect, test } from '@playwright/test'
+import { blank } from '../src/model.ts'
+import { writePlain } from '../src/plain.ts'
+import { encodeGamekit413 } from '../src/gamekit413.ts'
 
-test('all catalog URLs work with exact casing under /DATelier/', async ({ request }) => {
-  test.skip(!existsSync('public/originals'), 'Only the index is included in this build.')
-  const entries = JSON.parse(await readFile('src/catalog.json', 'utf8'))
-  for (const entry of entries) {
-    const response = await request.get('originals/' + entry.name)
-    expect(response.status(), entry.name).toBe(200)
-    const data = await response.body()
-    expect(createHash('sha256').update(data).digest('hex'), entry.name).toBe(entry.sha256)
-  }
+test('home and schema browsing never request client files; DAT can be opened by dropping a local file', async ({
+  page,
+}) => {
+  const requests: string[] = []
+  page.on('request', (request) => requests.push(request.url()))
+  await page.goto('./')
+  await expect(page.locator('button.catalogGrid')).toHaveCount(78)
+  await page.locator('#catalog-search').fill('systemmsg')
+  await expect(page.locator('button.catalogGrid')).toHaveCount(2)
+  await page.locator('button.catalogGrid').filter({ hasText: 'systemmsg-ru.dat' }).click()
+  await expect(page.locator('.selectedType h3')).toHaveText('systemmsg-ru.dat')
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  const bytes = await encodeGamekit413(
+    writePlain([{ ...blank(42), message: 'Локальная запись' }], 'Interlude'),
+  )
+  const data = await page.evaluateHandle(
+    ({ bytes }) => {
+      const transfer = new DataTransfer()
+      transfer.items.add(
+        new File([new Uint8Array(bytes)], 'systemmsg-ru.dat', { type: 'application/octet-stream' }),
+      )
+      return transfer
+    },
+    { bytes: Array.from(bytes) },
+  )
+  await page.locator('body').dispatchEvent('drop', { dataTransfer: data })
+  await data.dispose()
+  await expect(page.locator('#file-toggle')).toHaveText('systemmsg-ru.dat')
+  await page.locator('#row-42').click()
+  await expect(page.getByLabel('Сообщение в чате')).toHaveValue('Локальная запись')
+  expect(requests.filter((url) => /(?:\/originals\/|\.dat(?:[?#]|$))/i.test(url))).toEqual([])
+  expect(
+    requests.every((url) => !url.startsWith('http') || url.startsWith('http://127.0.0.1:4179/DATelier/')),
+  ).toBe(true)
 })

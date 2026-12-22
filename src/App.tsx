@@ -11,14 +11,13 @@ import {
   Check,
   X,
   Plus,
-  ChevronRight,
 } from 'lucide-react'
 import { StructuredEditor } from './StructuredEditor.tsx'
 import { TextEditor } from './TextEditor.tsx'
 import { Dictionary } from './Dictionary.tsx'
 import { Inspector } from './Inspector.tsx'
 import { Compare, TextCompare, StructuredCompare } from './Compare.tsx'
-import { Library, type OriginalStatus } from './Library.tsx'
+import { Library } from './Library.tsx'
 import { FilePicker } from './FilePicker.tsx'
 import {
   ExportDialog,
@@ -33,6 +32,7 @@ import { HintButton, Locale, Modal, Undo } from './ui.tsx'
 import { initial, type Action } from './history.ts'
 import { DEFAULT, workspaceReducer, session, snapshot, unsaved, type DonorOrigin } from './Workspace.ts'
 import {
+  SCRYDE_DAT_CONTAINER,
   compatible,
   documentProfile,
   readDocument,
@@ -46,7 +46,7 @@ import {
 import { displayRecordKey, indexRecords, recordChanges } from './recordComparison.ts'
 import { patchStructuredRecord } from './structuredEditing.ts'
 import { hasFixedStructuredRows } from './structuredProfiles.ts'
-import { profileForFilename, profileLabel, type ProfileId } from './profiles.ts'
+import { profileLabel, type ProfileId } from './profiles.ts'
 import {
   validateStructuredRow,
   normalizeStructuredOrdinals,
@@ -55,7 +55,7 @@ import {
   type StructuredRow,
 } from './structuredTable.ts'
 import { validateTextRows, patchText, type TextRow } from './textTable.ts'
-import { originals, originalFile, download, prettySize, unsupportedOriginalName } from './catalog.ts'
+import { supportedFiles, preferredFilename } from './catalog.ts'
 import {
   changedIds,
   indexRows,
@@ -104,8 +104,9 @@ export default function App() {
   const structuredId = structuredSession?.history.id ?? null
   const id = (systemSession ?? textSession)?.history.id ?? null
   const { past, future } = sessionNow?.history ?? empty
-  const original = originals.find((o) => o.name === active)
-  const [status, setStatus] = useState<OriginalStatus>()
+  const supported = !activeDoc
+    ? (supportedFiles.find((item) => item.name === active) ?? supportedFiles[0])
+    : undefined
   const [compare, setCompare] = useState(false),
     [mobile, setMobile] = useState(false),
     [reveal, setReveal] = useState(0)
@@ -165,66 +166,28 @@ export default function App() {
       types: [...new Set(all.map((row) => row.type))],
     }
   }, [doc, rows])
-  const sourceFile = status?.name === original?.name ? status?.file : undefined
-  const compareSources = [
-    ...(__HAS_ORIGINALS__ &&
-    activeDoc &&
-    (isTextDocument(activeDoc) || isStructuredDocument(activeDoc) || activeDoc.layout === 'Interlude')
-      ? originals
-          .filter((item) => profileForFilename(item.name) === documentProfile(activeDoc))
-          .map((item) => ({
-            key: 'catalog:' + item.name,
-            label: t('Оригинал', 'Original') + ' · ' + item.name,
-          }))
-      : []),
-    ...sessions.flatMap((item, index) =>
-      item.key !== active && activeDoc && compatible(item.file, activeDoc)
-        ? [
-            {
-              key: 'session:' + item.key,
-              label: t('Открыт', 'Open') + ' · ' + item.file.name + ' (#' + (index + 1) + ')',
-            },
-          ]
-        : [],
-    ),
-  ]
+  const compareSources = sessions.flatMap((item, index) =>
+    item.key !== active && activeDoc && compatible(item.file, activeDoc)
+      ? [
+          {
+            key: 'session:' + item.key,
+            label: t('Открыт', 'Open') + ' · ' + item.file.name + ' (#' + (index + 1) + ')',
+          },
+        ]
+      : [],
+  )
   const compareSourceLabel =
-    sessionNow?.donorOrigin === 'catalog'
-      ? t('Оригинал из каталога', 'Catalog original')
-      : sessionNow?.donorOrigin === 'session'
-        ? t('Снимок открытого документа', 'Open document snapshot')
-        : t('Локальный файл', 'Local file')
+    sessionNow?.donorOrigin === 'session'
+      ? t('Снимок открытого документа', 'Open document snapshot')
+      : t('Локальный файл', 'Local file')
   const dispatch = (action: Action) => send({ kind: 'edit', key: active, action })
   const dispatchText = (action: Action<TextRow>) => send({ kind: 'text-edit', key: active, action })
   const dispatchStructured = (action: Action<StructuredRow>) =>
     send({ kind: 'structured-edit', key: active, action })
   const dispatchCommon = (action: Extract<Action, { type: 'undo' | 'redo' | 'save' }>) =>
     send({ kind: 'history', key: active, action })
-  const docName = activeDoc?.name ?? original?.name ?? ''
-  const activeProfile = activeDoc
-    ? documentProfile(activeDoc)
-    : (profileForFilename(original?.name ?? DEFAULT) ?? 'systemmsg')
-  useEffect(() => {
-    if (!original) return
-    let current = true
-    if (!__HAS_ORIGINALS__) {
-      setStatus({
-        name: original.name,
-        error: t('В этой сборке доступен только индекс.', 'Only the index is available in this build.'),
-      })
-      return
-    }
-    originalFile(original, t)
-      .then((file) => {
-        if (current) setStatus({ name: original.name, file })
-      })
-      .catch((e) => {
-        if (current) setStatus({ name: original.name, error: e.message })
-      })
-    return () => {
-      current = false
-    }
-  }, [original, t])
+  const docName = activeDoc?.name ?? t('Поддерживаемые DAT', 'Supported DAT files')
+  const activeProfile = activeDoc ? documentProfile(activeDoc) : (supported?.profile ?? 'systemmsg')
   function close() {
     setDialog(undefined)
     setError('')
@@ -459,11 +422,6 @@ export default function App() {
   }
   function chooseCompareSource(key: string) {
     if (!activeDoc || reading.current) return
-    if (key.startsWith('catalog:')) {
-      const item = originals.find((o) => 'catalog:' + o.name === key)
-      if (item) void readDonor(async () => readDocument(await originalFile(item, t), t), 'catalog')
-      return
-    }
     const item = sessions.find((s) => 'session:' + s.key === key && s.key !== active)
     if (item) {
       try {
@@ -479,10 +437,6 @@ export default function App() {
     setDialog('profile')
   }
   async function read(file: File, asDonor: boolean, profile?: ProfileId) {
-    if (unsupportedOriginalName(file.name)) {
-      problem(t('Этот тип DAT пока не поддерживается.', 'This DAT type is not supported yet.'))
-      return
-    }
     if (asDonor && activeDoc) return readDonor(() => readDocument(file, t, profile), 'local', file)
     if (reading.current) return
     reading.current = true
@@ -545,13 +499,9 @@ export default function App() {
       if (e.code === 'KeyK') {
         e.preventDefault()
         setMobile(false)
-        if (original && window.matchMedia('(max-width:820px)').matches) {
-          if (!document.querySelector('.fileSearch')) document.getElementById('file-toggle')?.click()
-          document.querySelector<HTMLInputElement>('.fileSearch input')?.focus()
-        } else
-          requestAnimationFrame(() =>
-            document.getElementById(original ? 'catalog-search' : 'list-query')?.focus(),
-          )
+        requestAnimationFrame(() =>
+          document.getElementById(supported ? 'catalog-search' : 'list-query')?.focus(),
+        )
       }
       if (e.code === 'KeyP') {
         e.preventDefault()
@@ -648,7 +598,7 @@ export default function App() {
               <Plus />
             </HintButton>
           </div>
-          {activeDoc ? (
+          {activeDoc && (
             <button
               className="primary exportBtn"
               aria-label={exportLabel}
@@ -656,18 +606,6 @@ export default function App() {
             >
               <Download />
               <span>{exportLabel}</span>
-            </button>
-          ) : (
-            <button
-              className="outline exportBtn"
-              aria-label={t('Скачать оригинал', 'Download original')}
-              disabled={!sourceFile}
-              onClick={() => {
-                if (sourceFile) download(sourceFile, sourceFile.name)
-              }}
-            >
-              <Download />
-              <span>{t('Оригинал', 'Original')}</span>
             </button>
           )}
           <i className="divider" />
@@ -713,8 +651,8 @@ export default function App() {
       />
       <main
         className={
-          original
-            ? 'workspace originalView'
+          supported
+            ? 'workspace supportedView'
             : compare
               ? 'workspace comparing'
               : mobile && (row || textRow || structuredRow)
@@ -722,17 +660,13 @@ export default function App() {
                 : 'workspace'
         }
       >
-        {original ? (
+        {supported ? (
           <Library
-            item={original}
-            status={status}
+            item={supported}
             select={change}
             pick={() => pick()}
             create={() => setDialog('new')}
             busy={busy}
-            edit={() => {
-              if (sourceFile) void read(sourceFile, false)
-            }}
           />
         ) : structuredSession && structuredDoc ? (
           compare ? (
@@ -872,12 +806,8 @@ export default function App() {
         <span role="status">
           {busy ? (
             t('Чтение файла…', 'Reading file…')
-          ) : original ? (
-            <>
-              {original.name}
-              <ChevronRight />
-              {prettySize(original.bytes)}
-            </>
+          ) : supported ? (
+            t('Поддерживаемые DAT: ', 'Supported DAT files: ') + supportedFiles.length
           ) : (
             <>
               {textSession || structuredSession ? recordCount(recordTotal, t) : countLabel(recordTotal, t)}
@@ -894,7 +824,7 @@ export default function App() {
         </span>
         <span className="privacy">
           <i className="dot" />
-          Scryde High Five
+          Scryde High Five <span className="statusContainer">· {SCRYDE_DAT_CONTAINER}</span>
         </span>
       </footer>
       {drag && (
@@ -928,12 +858,7 @@ export default function App() {
         <NewFile
           close={close}
           empty={load}
-          initialName={
-            original?.name ??
-            (activeDoc
-              ? activeProfile + (/-ru(?:[.\-]|$)/i.test(activeDoc.name) ? '-ru.dat' : '-e.dat')
-              : DEFAULT)
-          }
+          initialName={supported?.name ?? preferredFilename(activeProfile, activeDoc?.name ?? DEFAULT)}
           initialProfile={activeProfile}
         />
       )}
