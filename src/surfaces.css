@@ -153,6 +153,7 @@ dialog article {
     gap: 6px;
   }
   .topActions > .divider,
+  .repoLink span,
   .query kbd {
     display: none;
   }
@@ -163,6 +164,7 @@ dialog article {
 @media (min-width: 821px) and (max-width: 1020px) {
   .topActions .openBtn span,
   .topActions .compareBtn span,
+  .repoLink span,
   .top > .divider,
   .dictionary .add span,
   .filterBtn span {
@@ -190,7 +192,6 @@ dialog article {
 }
 @media (min-width: 821px) and (max-height: 780px) {
   .inspector .panelHead,
-  .sourcePane .panelHead,
   .toolbar {
     height: 45px;
   }
@@ -225,8 +226,8 @@ dialog article {
     font-size: 19px;
   }
   .brand img {
-    width: 36px;
-    height: 30px;
+    width: 31px;
+    height: 31px;
   }
   .top > .divider,
   .topActions .divider {
@@ -281,8 +282,7 @@ dialog article {
   .workspace.detail .dictionary {
     display: none;
   }
-  .inspector,
-  .sourcePane {
+  .inspector {
     border: 0;
   }
   .inspector .back {
@@ -295,61 +295,20 @@ dialog article {
   .status > span {
     gap: 6px;
   }
-  .workspace.supportedView {
-    flex-direction: column;
+  .workspace.homeView {
+    padding: 16px;
   }
-  .workspace.supportedView .sourcePane {
-    flex: none;
-    order: -1;
-    max-height: 53%;
-    border-bottom: 1px solid var(--line);
-  }
-  .sourceScroll {
-    padding: 12px 14px;
-    gap: 10px;
+  .startCard {
+    gap: 12px;
   }
   .localOpen {
-    display: grid;
-    grid-template-columns: 35px minmax(0, 1fr);
-    gap: 6px 10px;
-    padding: 10px;
-    text-align: left;
-  }
-  .localOpenIcon {
-    width: 35px;
-    height: 35px;
-    border-radius: 8px;
-  }
-  .localOpenIcon svg {
-    width: 19px;
-    height: 19px;
-  }
-  .localOpen h2 {
-    font-size: 16px;
-  }
-  .localOpen p,
-  .localOpen .primary {
-    grid-column: 1 / -1;
+    padding: 30px 18px;
   }
   .localOpen p {
-    margin: 0;
-    max-width: none;
-    font-size: 12px;
-    line-height: 1.45;
-  }
-  .localOpenFormats {
-    display: none;
-  }
-  .sourceSelection {
-    padding: 10px;
-    gap: 7px;
-  }
-  .sourceSelection > .outline {
-    width: 100%;
+    font-size: 13px;
   }
   .localPrivacy {
     font-size: 11px;
-    line-height: 1.4;
   }
   .catalogGrid {
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 42px;
@@ -358,9 +317,6 @@ dialog article {
   }
   button.catalogGrid svg {
     margin-right: 5px;
-  }
-  .supportedHeading {
-    min-height: 38px;
   }
   .statusContainer {
     display: none;
@@ -383,6 +339,8 @@ dialog article {
 @media (max-width: 600px) {
   .topActions .openBtn span,
   .topActions .compareBtn span,
+  .topActions .createBtn span,
+  .repoLink span,
   .dictionary .add span,
   .filterBtn span,
   .record .kind {
@@ -397,8 +355,12 @@ dialog article {
   .topActions .lang .plain {
     padding: 2px;
   }
-  .combo .openBtn {
-    padding-inline: 9px;
+  .combo .openBtn,
+  .combo .createBtn {
+    padding-inline: 8px;
+  }
+  .repoLink {
+    padding-inline: 5px;
   }
   .fileMenu .fileOption small {
     max-width: 85px;
@@ -496,9 +458,6 @@ dialog article {
   .colourPair {
     grid-template-columns: 1fr;
   }
-  .sourceLine {
-    gap: 4px;
-  }
   .soundLine {
     flex-wrap: wrap;
   }
@@ -556,4 +515,214 @@ dialog article {
   inline-size: 100%;
   block-size: 8px;
   accent-color: var(--accent);
+}
+
+/* Create: the catalog lives here, never on the landing screen. */
+.createLibrary {
+  width: min(790px, 94vw);
+}
+.createBody {
+  gap: 13px;
+  overflow-y: auto;
+}
+.createIntro {
+  line-height: 1.55;
+}
+.createSources {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.createSourceOption {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #1e1f2a;
+  padding: 12px;
+  cursor: pointer;
+  min-width: 0;
+}
+.createSourceOption:has(input:checked) {
+  background: #2c233e;
+  border-color: #9c76e3;
+}
+.createSourceOption:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.createSourceOption input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--glow);
+  margin: 0;
+  flex-shrink: 0;
+}
+.createSourceOption > svg {
+  width: 19px;
+  height: 19px;
+  color: var(--accent);
+}
+.createSourceOption > span {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.createSourceOption strong {
+  font-size: 13px;
+  line-height: 1.35;
+}
+.createSourceOption small {
+  color: var(--muted);
+  line-height: 1.35;
+  font-size: 11px;
+}
+.createToolbar {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.createToolbar .query {
+  min-width: 0;
+  height: 36px;
+}
+.createToolbar .segments {
+  height: 36px;
+  flex-shrink: 0;
+}
+.createToolbar .segments button {
+  min-width: 35px;
+}
+.createCatalog {
+  display: flex;
+  flex-direction: column;
+  height: min(39dvh, 340px);
+  min-height: 160px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #14151e;
+}
+.createCatalog .catalogGrid {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 56px;
+  height: 34px;
+  padding-inline: 12px;
+  gap: 8px;
+}
+.createCatalog .catalogGrid > span:nth-child(2) {
+  display: block;
+}
+.createCatalog button.catalogGrid:focus-visible {
+  outline-offset: -2px;
+}
+.createCatalog .fileScroller {
+  scrollbar-gutter: stable;
+}
+.createCatalog .empty {
+  padding: 24px;
+}
+.createFileDetails {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+.createFileDetails .field {
+  flex: 1;
+  min-width: 0;
+}
+.createFileDetails code {
+  height: var(--control);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.createActions {
+  margin-top: 0;
+}
+.createActions > span {
+  font-size: 12px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 600px) {
+  .startAlternative {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 10px;
+    padding: 13px;
+  }
+  .startAlternative > .outline {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  .localOpen .primary {
+    width: 100%;
+    max-width: 320px;
+  }
+  .createBody {
+    gap: 10px;
+  }
+  .createIntro {
+    font-size: 12px;
+  }
+  .createSourceOption {
+    padding: 9px;
+    gap: 6px;
+  }
+  .createSourceOption > svg {
+    display: none;
+  }
+  .createSources {
+    gap: 6px;
+  }
+  .createToolbar {
+    gap: 6px;
+  }
+  .createToolbar .segments button {
+    min-width: 27px;
+    padding-inline: 5px;
+  }
+  .createToolbar .query {
+    padding-inline: 7px;
+  }
+  .createCatalog .catalogGrid {
+    grid-template-columns: minmax(0, 1fr) 42px;
+    padding-inline: 9px;
+    gap: 6px;
+    height: 36px;
+  }
+  .createCatalog .catalogGrid > span:nth-child(2) {
+    display: none;
+  }
+  .createFileDetails {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: 4px;
+  }
+  .createFileDetails code {
+    width: max-content;
+    height: auto;
+    font-size: 11px;
+  }
+  .createActions > span {
+    flex: 1 1 100%;
+  }
+}
+@media (max-width: 370px) {
+  .createToolbar {
+    flex-wrap: wrap;
+  }
+  .createToolbar .query {
+    flex-basis: 100%;
+  }
+  .createToolbar .segments {
+    width: 100%;
+  }
+  .createToolbar .segments button {
+    flex: 1;
+  }
 }

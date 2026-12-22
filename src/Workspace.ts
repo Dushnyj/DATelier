@@ -26,7 +26,7 @@ export type SystemSession = SessionData<DocumentFile, Row, 'systemmsg'>
 export type TextSession = SessionData<TextDocumentFile, TextRow, 'text'>
 export type StructuredSession = SessionData<StructuredDocumentFile, StructuredRow, 'structured'>
 export type Session = SystemSession | TextSession | StructuredSession
-export const DEFAULT = 'systemmsg-e.dat'
+export const DEFAULT = 'home'
 export function session(key: string, file: DocumentFile): SystemSession
 export function session(key: string, file: TextDocumentFile): TextSession
 export function session(key: string, file: StructuredDocumentFile): StructuredSession

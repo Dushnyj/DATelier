@@ -131,7 +131,10 @@ test('TSV round-trips escaped controls, literal backslashes and exact empty ASCF
   const metadataFree = new TextEncoder().encode(
     new TextDecoder().decode(tsv).split('\n').slice(1).join('\n'),
   )
-  await assert.rejects(parseDocument('rename.tsv', metadataFree, t), ProfileRequiredError)
+  const detected = await parseDocument('rename.tsv', metadataFree, t)
+  assert.ok(isTextDocument(detected))
+  assert.equal(detected.profile, 'npcstring')
+  assert.deepEqual(detected.rows, rows)
   const utf16 = new Uint8Array(
     Buffer.concat([Buffer.from([255, 254]), Buffer.from(new TextDecoder().decode(tsv), 'utf16le')]),
   )

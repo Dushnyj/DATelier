@@ -1,3 +1,4 @@
+import { chooseNewTable } from './createDialog.ts'
 import { fixtureBytes, chooseScrydeFixture } from './browserFixture.ts'
 import { test, expect, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
@@ -19,13 +20,6 @@ async function checkSingleton(page: Page) {
   await expect(editor(page).getByRole('button', { name: 'Дублировать', exact: true })).toBeHidden()
   await expect(editor(page).getByRole('button', { name: 'Удалить', exact: true })).toBeHidden()
   await expect(agreement(page)).toBeVisible()
-}
-
-async function selectCatalog(page: Page, name: string) {
-  await page.goto('./')
-  const item = page.locator('button.catalogGrid').filter({ hasText: name })
-  await expect(item).toBeVisible()
-  await item.click()
 }
 
 async function downloadRows(page: Page) {
@@ -73,8 +67,8 @@ for (const name of ['EULA-e.dat', 'eula-ru.dat']) {
 test('new EULA creates one editable agreement and cannot be added to, duplicated or deleted', async ({
   page,
 }) => {
-  await selectCatalog(page, 'eula-ru.dat')
-  await button(page, 'Новый документ').click()
+  await page.goto('./')
+  await chooseNewTable(page, 'eula-ru.dat')
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByLabel('Имя файла')).toHaveValue('eula-ru.dat')
   await dialog.getByRole('button', { name: 'Создать', exact: true }).click()

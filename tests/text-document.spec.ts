@@ -1,3 +1,4 @@
+import { chooseNewTable } from './createDialog.ts'
 import { test, expect, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { decodeDatContainer } from '../src/datContainer.ts'
@@ -25,7 +26,7 @@ test('renamed ID/ASCF file requires explicit identity and keeps it in JSON', asy
   await page.goto('./')
   await open(page, 'renamed.dat', writeTextTable(rows, t))
   const dialog = page.getByRole('dialog')
-  await expect(dialog).toContainText('Имя файла не определяет тип записей')
+  await expect(dialog).toContainText('несколько совместимых схем')
   await dialog.getByRole('combobox', { name: 'Тип таблицы' }).selectOption('instantzonedata')
   await dialog.getByRole('button', { name: 'Открыть', exact: true }).click()
   await expect(text(page)).toHaveValue('Instance')
@@ -46,8 +47,7 @@ test('new text document from supported schemas exports client DAT and a reopenab
   page,
 }) => {
   await page.goto('./')
-  await page.locator('button.catalogGrid').filter({ hasText: 'classinfo-ru.dat' }).click()
-  await button(page, 'Новый документ').click()
+  await chooseNewTable(page, 'classinfo-ru.dat')
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByLabel('Имя файла')).toHaveValue('classinfo-ru.dat')
   await expect(dialog).toContainText('Информация о классах')

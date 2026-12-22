@@ -9,7 +9,6 @@ import {
   isStructuredDocument,
   makeDocument,
   compatible,
-  ProfileRequiredError,
 } from '../src/documents.ts'
 import { profileForFilename, originalNames } from '../src/profiles.ts'
 import { session, workspaceReducer, snapshot, unsaved } from '../src/Workspace.ts'
@@ -47,9 +46,10 @@ test('structured documents round-trip typed compound keys and exact values throu
     assert.deepEqual(parsed.rows, rows)
   }
   const bytes = await makeDocument({ kind: 'structured', doc, rows }, 'dat', t)
-  await assert.rejects(parseDocument('renamed.dat', bytes, t), ProfileRequiredError)
-  const renamed = await parseDocument('renamed.dat', bytes, t, 'skillname')
+  const renamed = await parseDocument('renamed.dat', bytes, t)
   assert.ok(isStructuredDocument(renamed))
+  assert.equal(renamed.profile, 'skillname')
+  assert.equal(renamed.name, 'renamed.dat')
   assert.deepEqual(renamed.rows, rows)
   assert.equal(compatible(doc, createDocument('npcname-e.dat', 'npcname')), false)
   assert.equal(compatible(doc, createDocument('skillname-ru.dat', 'skillname')), true)

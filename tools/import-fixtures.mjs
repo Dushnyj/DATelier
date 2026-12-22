@@ -12,6 +12,8 @@ const project = await realpath(fileURLToPath(new URL('../', import.meta.url)))
 const target = join(project, 'fixtures', 'local', 'scryde-high-five')
 const history = JSON.parse(await readFile(join(project, 'docs', 'library-source.json'), 'utf8'))
 const byName = new Map(history.map((record) => [record.name.toLowerCase(), record]))
+const published = JSON.parse(await readFile(join(project, 'src', 'originals.json'), 'utf8'))
+const publishedByName = new Map(published.map((record) => [record.name.toLowerCase(), record.sha256]))
 const digest = (data) => createHash('sha256').update(data).digest('hex')
 const inputs = process.argv.slice(2)
 if (!inputs.length) throw Error('Usage: npm run fixtures -- "C:\\folder-of-local-copies" [another-folder]')
@@ -42,8 +44,13 @@ async function walk(dir) {
     if (!record) continue
     const data = await readFile(file)
     const sha = digest(data)
-    if (sha !== record.sha256 && sha !== record.normalizedSha256) continue
-    if (sha === record.sha256) {
+    if (
+      sha !== record.sha256 &&
+      sha !== record.normalizedSha256 &&
+      sha !== publishedByName.get(record.name.toLowerCase())
+    )
+      continue
+    if (sha !== record.normalizedSha256) {
       data.set(Buffer.from('Lineage2Ver413', 'utf16le'))
       const end = data.length - 20
       data.fill(0, end)

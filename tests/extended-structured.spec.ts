@@ -1,3 +1,4 @@
+import { chooseNewTable } from './createDialog.ts'
 import { fixtureBytes, chooseScrydeFixture } from './browserFixture.ts'
 import { test, expect, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
@@ -14,10 +15,6 @@ async function original(profile: StructuredProfileId, locale: string) {
   const name = profile + '-' + locale + '.dat'
   const { payload, container } = await decodeDatContainer(fixtureBytes(name))
   return { rows: readStructuredTable(payload, profile, t), container }
-}
-async function library(page: Page, name: string) {
-  await page.goto('./')
-  await page.locator('button.catalogGrid').filter({ hasText: name }).click()
 }
 async function open(page: Page, name: string) {
   await page.goto('./')
@@ -127,8 +124,8 @@ test('CastleName preserves all raw territory resources and original CRC; identic
 test('new CastleName records and duplicates suggest fresh nbr without changing previous values', async ({
   page,
 }) => {
-  await library(page, 'castlename-e.dat')
-  await button(page, 'Новый документ').click()
+  await page.goto('./')
+  await chooseNewTable(page, 'castlename-e.dat')
   await page.getByRole('dialog').getByRole('button', { name: 'Создать' }).click()
   async function add(id: string) {
     await table(page).locator('.toolbar').getByRole('button', { name: 'Добавить', exact: true }).click()
@@ -193,8 +190,8 @@ test('StaticObject comparison transfers actual EN Unicode by ID without changing
 test('ServerName creates a zero server ID using the declared key, independent tag and correct CRC', async ({
   page,
 }) => {
-  await library(page, 'servername-ru.dat')
-  await button(page, 'Новый документ').click()
+  await page.goto('./')
+  await chooseNewTable(page, 'servername-ru.dat')
   await page.getByRole('dialog').getByRole('button', { name: 'Создать' }).click()
   await table(page).locator('.toolbar').getByRole('button', { name: 'Добавить', exact: true }).click()
   const dialog = page.getByRole('dialog')

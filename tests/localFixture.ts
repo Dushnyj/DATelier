@@ -25,9 +25,9 @@ export const hasLocalDatFixtures =
   process.env.DATELIER_SKIP_LOCAL_FIXTURES !== '1' &&
   history.every((row) => existsSync(privateFixturePath(row.name)))
 
-/** The fixture corpus is supplied locally, never by the website. Retain the
- * historical Gamekit envelope exactly; for the eight ordinary 413 samples,
- * construct a Gamekit test envelope over the same validated RSA stream. */
+/** The normalized fixture corpus is supplied locally. Reconstruct the public
+ * Gamekit library: retain the 70 historical Gamekit envelopes exactly and,
+ * for the eight ordinary 413 samples, wrap the same validated RSA stream. */
 export function readScrydeFixture(name: string): Buffer {
   const source = records.get(basename(name).toLowerCase())
   assert.ok(source, 'Unknown fixture: ' + name)

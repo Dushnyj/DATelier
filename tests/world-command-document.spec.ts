@@ -1,3 +1,4 @@
+import { chooseNewTable } from './createDialog.ts'
 import { test, expect, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { decodeDatContainer } from '../src/datContainer.ts'
@@ -21,8 +22,7 @@ test('new and duplicated command aliases may share exact numeric id/nbr, but nev
   page,
 }) => {
   await page.goto('./')
-  await page.locator('button.catalogGrid').filter({ hasText: 'commandname-e.dat' }).click()
-  await button(page, 'Новый документ').click()
+  await chooseNewTable(page, 'commandname-e.dat')
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByLabel('Имя файла')).toHaveValue('commandname-e.dat')
   await dialog.getByRole('button', { name: 'Создать' }).click()

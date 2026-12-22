@@ -1,5 +1,6 @@
 import { MAX_BYTES, MAX_ROWS, u32, type Format, type Translate } from './model.ts'
 import { readPlain } from './plain.ts'
+import { originalProfileForBytes } from './catalog.ts'
 import { filename, makeFile, parseFile, systemTsvPrefix, type DocumentFile } from './files.ts'
 import { type GamekitCrcProfile, type ProgressListener } from './gamekit413.ts'
 import {
@@ -271,23 +272,59 @@ async function parseTextDat(
     original: data,
   }
 }
-function binaryCandidates(payload: Uint8Array, t: Translate): ProfileId[] {
+/** Resolve an unlabelled binary by validating complete record structures.
+ * Some profiles share the exact same wire format; there is no reliable way to
+ * infer their semantic identity from edited bytes alone. Never guess there. */
+function detectBinaryDocument(
+  name: string,
+  data: Uint8Array,
+  payload: Uint8Array,
+  t: Translate,
+  container?: DatContainer,
+  crcProfile?: GamekitCrcProfile,
+): EditableDocument {
+  const base = { name, sourceFilename: name, format: 'dat' as const, original: data, container, crcProfile }
   const candidates: ProfileId[] = []
-  try {
-    readTextTable(payload, t)
-    candidates.push(...(Object.keys(textProfiles) as TextProfileId[]))
-  } catch {
-    /* not ID + ASCF */
+  let unique: EditableDocument | undefined
+  const add = (profile: ProfileId, document: EditableDocument) => {
+    candidates.push(profile)
+    unique = candidates.length === 1 ? document : undefined
   }
-  for (const id of Object.keys(structuredProfiles) as StructuredProfileId[]) {
+  let system: ReturnType<typeof readPlain> | undefined
+  try {
+    system = readPlain(payload, t, container === 'GamekitData413' ? 'Interlude' : undefined)
+  } catch {
+    // Not a SystemMsg table.
+  }
+  if (system) {
+    if (!system.rows.length) throw new ProfileRequiredError(countedProfiles, t)
+    add('systemmsg', { ...base, ...system })
+  }
+  let text: TextRow[] | undefined
+  try {
+    text = readTextTable(payload, t)
+  } catch {
+    // Not an ID/ASCF table.
+  }
+  if (text) {
+    for (const profile of Object.keys(textProfiles) as TextProfileId[])
+      add(profile, { ...base, kind: 'text', profile, rows: text })
+  }
+  for (const profile of Object.keys(structuredProfiles) as StructuredProfileId[]) {
     try {
-      readStructuredTable(payload, id, t)
-      candidates.push(id)
+      add(profile, { ...base, kind: 'structured', profile, rows: readStructuredTable(payload, profile, t) })
     } catch {
-      /* not this schema */
+      // A candidate must consume and validate the entire payload.
     }
   }
-  return candidates
+  if (unique) return unique
+  if (candidates.length) throw new ProfileRequiredError(candidates, t)
+  throw Error(
+    t(
+      'Файл не соответствует ни одной поддерживаемой структуре DAT.',
+      'The file does not match any supported DAT table structure.',
+    ),
+  )
 }
 // An empty counted DAT cannot be a singleton document such as EULA.
 const countedProfiles = profileIds.filter(
@@ -334,7 +371,9 @@ export async function parseDocument(
   const inferred = profileForFilename(name)
   const profile = inferred ?? context
   const encrypted = detectDatContainer(data)
-  const table = !encrypted && (/\.(txt|tsv)$/i.test(name) || start.startsWith('id\t'))
+  // Prefer an actual table header over a filename extension. DAT files may
+  // have been renamed to anything; an encrypted header always takes priority.
+  const table = !encrypted && start.startsWith('id\t')
   if (isStructuredProfile(profile)) {
     if (table)
       throw Error(t('Ожидается структурированный TSV DATelier.', 'Expected DATelier structured TSV.'))
@@ -342,33 +381,20 @@ export async function parseDocument(
   }
   if (isTextProfile(profile))
     return table ? parseTextTsv(name, data, profile, t) : parseTextDat(name, data, profile, t)
-  if (profile === 'systemmsg') return parseFile(name, data, t)
-  // Resolve a renamed encrypted file from one verified, decrypted payload.
-  // Never try the RSA/zlib decoder twice just to detect the record shape.
+  if (profile === 'systemmsg') {
+    if (encrypted || table) return parseFile(name, data, t)
+    return { name, sourceFilename: name, format: 'dat', ...readPlain(data, t), original: data }
+  }
+  // Decrypt only once when probing a renamed encrypted file. The original
+  // physical name and envelope are kept; schema detection never renames it.
   if (encrypted) {
     const { payload, container, crcProfile } = await decodeDatContainer(data, name)
-    let system
-    try {
-      system = readPlain(payload, t, container === 'GamekitData413' ? 'Interlude' : undefined)
-    } catch (originalError) {
-      const candidates = binaryCandidates(payload, t)
-      if (!candidates.length) throw originalError
-      throw new ProfileRequiredError(candidates, t)
-    }
-    if (!system.rows.length) throw new ProfileRequiredError(countedProfiles, t)
-    return { name, sourceFilename: name, ...system, format: 'dat', container, crcProfile, original: data }
+    return detectBinaryDocument(name, data, payload, t, container, crcProfile)
   }
-  let system
+  if (!table) return detectBinaryDocument(name, data, data, t)
   try {
-    system = await parseFile(name, data, t)
+    return await parseFile(name, data, t)
   } catch (originalError) {
-    if (!table) {
-      const candidates = binaryCandidates(data, t)
-      if (!candidates.length) throw originalError
-      throw new ProfileRequiredError(candidates, t)
-    }
-    // Text families have identical binary structures. A renamed file can
-    // be validated, but its identity must come from an explicit user choice.
     const candidates = Object.values(textProfiles).filter(
       (p) =>
         start.startsWith('id\t' + p.field + '\n') ||
@@ -376,27 +402,15 @@ export async function parseDocument(
         start === 'id\t' + p.field,
     )
     if (!candidates.length) throw originalError
-    try {
-      parseTextTsv(name, data, candidates[0].id, t)
-    } catch {
-      throw originalError
-    }
+    const parsed = parseTextTsv(name, data, candidates[0].id, t)
+    if (candidates.length === 1) return parsed
     throw new ProfileRequiredError(
       candidates.map((p) => p.id),
       t,
     )
   }
-  if (system.format === 'dat' && !system.rows.length) {
-    // Counted schemas have the same empty record table.
-    try {
-      readTextTable(data, t)
-    } catch {
-      return system
-    }
-    throw new ProfileRequiredError(countedProfiles, t)
-  }
-  return system
 }
+
 function validateScrydeLayout(doc: EditableDocument, t: Translate) {
   if (!isTextDocument(doc) && !isStructuredDocument(doc) && doc.layout !== 'Interlude')
     throw Error(
@@ -423,7 +437,14 @@ export async function readDocument(file: File, t: Translate, context?: ProfileId
       ),
     )
 
-  const doc = await parseDocument(file.name, data, t, context)
+  // Exact matches to a built-in original can disambiguate renamed files even
+  // if several schemas have the same records. This uses only the bundled hash
+  // index, never a request for client bytes or a remote upload.
+  const fingerprint =
+    !context && header === SCRYDE_DAT_CONTAINER && !profileForFilename(file.name)
+      ? await originalProfileForBytes(data)
+      : undefined
+  const doc = await parseDocument(file.name, data, t, context ?? fingerprint)
   validateScrydeLayout(doc, t)
   // Keep the actual physical metadata (and original bytes) for a plain or
   // encrypted DAT. Decoded projects have no physical DAT envelope to preserve.

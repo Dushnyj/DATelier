@@ -55,7 +55,7 @@ import {
   type StructuredRow,
 } from './structuredTable.ts'
 import { validateTextRows, patchText, type TextRow } from './textTable.ts'
-import { supportedFiles, preferredFilename } from './catalog.ts'
+import { originalFiles, preferredFilename } from './catalog.ts'
 import {
   changedIds,
   indexRows,
@@ -68,7 +68,7 @@ import {
   type Row,
   type Translate,
 } from './model.ts'
-import cat from '/cat.svg'
+import logo from '/logo.svg'
 import ruFlag from './flags/ru.svg'
 import gbFlag from './flags/gb.svg'
 
@@ -104,9 +104,7 @@ export default function App() {
   const structuredId = structuredSession?.history.id ?? null
   const id = (systemSession ?? textSession)?.history.id ?? null
   const { past, future } = sessionNow?.history ?? empty
-  const supported = !activeDoc
-    ? (supportedFiles.find((item) => item.name === active) ?? supportedFiles[0])
-    : undefined
+  const home = !activeDoc
   const [compare, setCompare] = useState(false),
     [mobile, setMobile] = useState(false),
     [reveal, setReveal] = useState(0)
@@ -186,8 +184,8 @@ export default function App() {
     send({ kind: 'structured-edit', key: active, action })
   const dispatchCommon = (action: Extract<Action, { type: 'undo' | 'redo' | 'save' }>) =>
     send({ kind: 'history', key: active, action })
-  const docName = activeDoc?.name ?? t('Поддерживаемые DAT', 'Supported DAT files')
-  const activeProfile = activeDoc ? documentProfile(activeDoc) : (supported?.profile ?? 'systemmsg')
+  const docName = activeDoc?.name ?? t('Главная', 'Home')
+  const activeProfile = activeDoc ? documentProfile(activeDoc) : 'systemmsg'
   function close() {
     setDialog(undefined)
     setError('')
@@ -499,8 +497,9 @@ export default function App() {
       if (e.code === 'KeyK') {
         e.preventDefault()
         setMobile(false)
+        if (home && !reading.current) setDialog('new')
         requestAnimationFrame(() =>
-          document.getElementById(supported ? 'catalog-search' : 'list-query')?.focus(),
+          document.getElementById(home ? 'catalog-search' : 'list-query')?.focus(),
         )
       }
       if (e.code === 'KeyP') {
@@ -565,7 +564,7 @@ export default function App() {
     <Locale.Provider value={t}>
       <header className="top">
         <div className="brand">
-          <img src={cat} alt="" />
+          <img src={logo} alt="" />
           <span>
             DAT<b>elier</b>
           </span>
@@ -594,9 +593,17 @@ export default function App() {
               <FolderOpen />
               <span>{fileLabel}</span>
             </button>
-            <HintButton label={t('Новый документ', 'New document')} onClick={() => setDialog('new')}>
+            <button
+              type="button"
+              className="plain createBtn"
+              aria-label={t('Новый документ', 'New document')}
+              title={t('Создать документ', 'New document')}
+              disabled={busy}
+              onClick={() => setDialog('new')}
+            >
               <Plus />
-            </HintButton>
+              <span>{t('Создать', 'Create')}</span>
+            </button>
           </div>
           {activeDoc && (
             <button
@@ -609,6 +616,20 @@ export default function App() {
             </button>
           )}
           <i className="divider" />
+          <a
+            className="repoLink"
+            href="https://github.com/Dushnyj/DATelier"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={t('Репозиторий GitHub', 'GitHub repository')}
+            title={t('Репозиторий GitHub', 'GitHub repository')}
+          >
+            {/* GitHub Octicons mark-github-16, MIT — see public/licenses/github-octicons.txt. */}
+            <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">
+              <path d="M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656" />
+            </svg>
+            <span>GitHub</span>
+          </a>
           <HintButton label={t('Справка', 'Help')} onClick={() => setDialog('help')}>
             <CircleHelp />
           </HintButton>
@@ -642,7 +663,6 @@ export default function App() {
         ref={input}
         type="file"
         aria-label="SystemMsg"
-        accept=".dat,.txt,.tsv,.json"
         onChange={(e) => {
           const f = e.target.files?.[0]
           e.target.value = ''
@@ -651,8 +671,8 @@ export default function App() {
       />
       <main
         className={
-          supported
-            ? 'workspace supportedView'
+          home
+            ? 'workspace homeView'
             : compare
               ? 'workspace comparing'
               : mobile && (row || textRow || structuredRow)
@@ -660,14 +680,8 @@ export default function App() {
                 : 'workspace'
         }
       >
-        {supported ? (
-          <Library
-            item={supported}
-            select={change}
-            pick={() => pick()}
-            create={() => setDialog('new')}
-            busy={busy}
-          />
+        {home ? (
+          <Library pick={() => pick()} create={() => setDialog('new')} busy={busy} />
         ) : structuredSession && structuredDoc ? (
           compare ? (
             <StructuredCompare
@@ -806,8 +820,8 @@ export default function App() {
         <span role="status">
           {busy ? (
             t('Чтение файла…', 'Reading file…')
-          ) : supported ? (
-            t('Поддерживаемые DAT: ', 'Supported DAT files: ') + supportedFiles.length
+          ) : home ? (
+            t('Библиотека: ', 'Library: ') + originalFiles.length + ' DAT'
           ) : (
             <>
               {textSession || structuredSession ? recordCount(recordTotal, t) : countLabel(recordTotal, t)}
@@ -857,9 +871,8 @@ export default function App() {
       {dialog === 'new' && (
         <NewFile
           close={close}
-          empty={load}
-          initialName={supported?.name ?? preferredFilename(activeProfile, activeDoc?.name ?? DEFAULT)}
-          initialProfile={activeProfile}
+          complete={load}
+          initialName={preferredFilename(activeProfile, activeDoc?.name ?? 'systemmsg-e.dat')}
         />
       )}
       {dialog === 'help' && <Help close={close} />}

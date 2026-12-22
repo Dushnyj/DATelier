@@ -1,3 +1,4 @@
+import { chooseNewTable } from './createDialog.ts'
 import { test, expect, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { decodeDatContainer } from '../src/datContainer.ts'
@@ -20,12 +21,11 @@ async function open(page: Page, name: string, bytes: Uint8Array) {
   await button(page, 'Открыть файл').click()
   await (await chooser).setFiles({ name, buffer: Buffer.from(bytes), mimeType: 'application/octet-stream' })
 }
-test('create and duplicate skills by ID + level, export all formats and choose a renamed DAT schema', async ({
+test('create and duplicate skills by ID + level, export all formats and detect a renamed DAT schema', async ({
   page,
 }) => {
   await page.goto('./')
-  await page.locator('button.catalogGrid').filter({ hasText: 'skillname-ru.dat' }).click()
-  await button(page, 'Новый документ').click()
+  await chooseNewTable(page, 'skillname-ru.dat')
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByLabel('Имя файла')).toHaveValue('skillname-ru.dat')
   await button(page, 'Создать').click()
@@ -57,9 +57,8 @@ test('create and duplicate skills by ID + level, export all formats and choose a
     { text: 'Второй уровень', mode: 'u', terminated: true },
   ])
   await open(page, 'my-renamed.dat', dat.bytes)
-  await expect(dialog).toContainText('Имя файла не определяет тип записей')
-  await dialog.getByRole('combobox', { name: 'Тип таблицы' }).selectOption('skillname')
-  await dialog.getByRole('button', { name: 'Открыть', exact: true }).click()
+  await expect(page.locator('#file-toggle')).toHaveText('my-renamed.dat')
+  await expect(dialog).toHaveCount(0)
   await expect(nameInput(page)).toHaveValue('Первый уровень')
   for (const format of ['json', 'txt']) {
     const file = await download(page, format)

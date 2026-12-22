@@ -1,10 +1,10 @@
+import { chooseNewTable } from './createDialog.ts'
 import { test, expect, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { blank, rgb, type Row } from '../src/model.ts'
 import { writePlain } from '../src/plain.ts'
 import { encodeGamekit413 } from '../src/gamekit413.ts'
 import { fixtureBytes, chooseScrydeFixture } from './browserFixture.ts'
-import { privateFixturePath } from './localFixture.ts'
 
 const browserIssues = new WeakMap<Page, string[]>()
 test.beforeEach(async ({ page }) => {
@@ -664,9 +664,22 @@ test('comparison takes a snapshot of current edits in an opened document without
   await switchSession(sourceName)
   await expect(chat).toHaveValue('Правка после создания снимка')
 })
-test('local-first home shows supported file types, not bundled originals', async ({ page }) => {
+test('home has a direct open action and keeps all 78 supported originals in Create only', async ({
+  page,
+}) => {
   const toggle = page.locator('#file-toggle')
-  await expect(toggle).toHaveText('Поддерживаемые DAT')
+  await expect(toggle).toHaveText('Главная')
+  await expect(page.locator('button.catalogGrid')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Репозиторий GitHub' })).toHaveAttribute(
+    'href',
+    'https://github.com/Dushnyj/DATelier',
+  )
+  await expect(page.getByRole('link', { name: 'Репозиторий GitHub' }).locator('svg')).toHaveAttribute(
+    'viewBox',
+    '0 0 16 16',
+  )
+  await expect(btn(page, 'Открыть файл')).toBeEnabled()
+  await btn(page, 'Создать документ').click()
   const expected = [
     'systemmsg-e.dat',
     'systemmsg-ru.dat',
@@ -751,25 +764,20 @@ test('local-first home shows supported file types, not bundled originals', async
     .sort()
   const actual = await page.locator('button.catalogGrid > span:first-child').allTextContents()
   expect(actual.map((name) => name.trim().toLowerCase()).sort()).toEqual(expected)
-  await expect(page.locator('.selectedType h3')).toHaveText('systemmsg-e.dat')
+  await expect(page.getByRole('dialog').getByLabel('Имя файла')).toHaveValue('systemmsg-e.dat')
   await expect(page.locator('.row')).toHaveCount(0)
   await expect(page.locator('body')).toContainText('Scryde High Five')
   await expect(page.locator('body')).toContainText('GamekitData413')
-  await expect(page.locator('.catalogHead')).not.toContainText('Размер')
   await expect(btn(page, 'Скачать оригинал')).toHaveCount(0)
   await expect(btn(page, 'Редактировать оригинал')).toHaveCount(0)
-  await expect(btn(page, 'Открыть файл')).toBeEnabled()
   await expect(page.locator('.sourcePane')).not.toContainText(/Только чтение|Сверка с оригиналом|SHA-256/)
-  await toggle.click()
-  await expect(page.locator('#dat-list [role=option]')).toHaveCount(1)
-  await page.keyboard.press('Escape')
   await page.locator('#catalog-search').fill('systemmsg')
   await expect(page.locator('button.catalogGrid')).toHaveCount(2)
-  await page.locator('#catalog-search').press('Enter')
   await page.locator('button.catalogGrid').filter({ hasText: 'systemmsg-ru.dat' }).click()
-  await expect(page.locator('.selectedType h3')).toHaveText('systemmsg-ru.dat')
-  await btn(page, 'Создать документ').click()
   await expect(page.getByRole('dialog').getByLabel('Имя файла')).toHaveValue('systemmsg-ru.dat')
+  await page.keyboard.press('Escape')
+  await toggle.click()
+  await expect(page.locator('#dat-list [role=option]')).toHaveCount(1)
   await page.keyboard.press('Escape')
 })
 
@@ -779,7 +787,7 @@ for (const [name, expected, updated] of [
 ] as const) {
   test(`open, edit and export an encrypted ${name} without changing its original`, async ({ page }) => {
     const original = fixtureBytes(name)
-    const originalPath = privateFixturePath(name)
+    const originalPath = 'public/originals/' + name
     const sourceBytes = await readFile(originalPath)
     await chooseFile(page, { name, mimeType: 'application/octet-stream', buffer: original })
     await expect(page.locator('#file-toggle')).toHaveText(name)
@@ -928,7 +936,7 @@ test('changing files preserves each edit, selection and undo stack', async ({ pa
   await expect(chat).toHaveValue('Сообщение 1000')
   await expect(btn(page, 'Отменить (Ctrl+Z)')).toBeDisabled()
   await page.keyboard.press('Control+p')
-  await page.locator('#dat-list').getByRole('option', { name: 'Поддерживаемые DAT', exact: true }).click()
+  await page.locator('#dat-list').getByRole('option', { name: 'Главная', exact: true }).click()
   await expect(page.locator('.sourcePane')).toBeVisible()
   await page.locator('#file-toggle').click()
   await page.locator('.fileOption.local').filter({ hasText: 'messages.txt' }).getByRole('option').click()
@@ -986,9 +994,9 @@ test('position, variable substitution and chat are independent of stored placeho
   await expect(page.locator('.bubble')).toContainText('128')
 })
 test('creating and exporting a document uses the supported GamekitData413 profile', async ({ page }) => {
-  await btn(page, 'Новый документ').click()
+  await chooseNewTable(page, 'systemmsg-e.dat')
   const dialog = page.getByRole('dialog')
-  await expect(dialog).toContainText('High Five (Scryde)')
+  await expect(dialog).toContainText('High Five')
   await expect(dialog).toContainText('GamekitData413')
   await expect(dialog).not.toContainText(/Interlude|The Source of Flame/)
   await expect(dialog.getByRole('combobox')).toHaveCount(0)
@@ -1005,7 +1013,7 @@ test('creating and exporting a document uses the supported GamekitData413 profil
   await chooseFile(page, file)
   await expect(page.getByLabel('Сообщение в чате')).toHaveValue('Одна строка')
   await page.locator('#file-toggle').click()
-  await page.locator('#dat-list').getByRole('option', { name: 'Поддерживаемые DAT', exact: true }).click()
+  await page.locator('#dat-list').getByRole('option', { name: 'Главная', exact: true }).click()
   await expect(page.locator('.sourcePane')).toBeVisible()
 })
 
@@ -1018,10 +1026,8 @@ test('a local plain DAT is editable and defaults to encrypted GamekitData413 on 
   const text = page.getByLabel('Сообщение на экране')
   await text.fill('Обновлено: $s1')
   await page.locator('#file-toggle').click()
-  await page.locator('#dat-list').getByRole('option', { name: 'Поддерживаемые DAT', exact: true }).click()
-  await page.locator('button.catalogGrid').filter({ hasText: 'systemmsg-ru.dat' }).click()
-  await expect(page.locator('.selectedType h3')).toHaveText('systemmsg-ru.dat')
-  await btn(page, 'Создать документ').click()
+  await page.locator('#dat-list').getByRole('option', { name: 'Главная', exact: true }).click()
+  await chooseNewTable(page, 'systemmsg-ru.dat')
   await expect(page.getByLabel('Имя файла')).toHaveValue('systemmsg-ru.dat')
   await page.keyboard.press('Escape')
   await page.locator('#file-toggle').click()

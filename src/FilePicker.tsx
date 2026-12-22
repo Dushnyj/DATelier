@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Database, ChevronDown, Check, Search, X, FileText } from 'lucide-react'
+import { Home, ChevronDown, Check, Search, X, FileText } from 'lucide-react'
 
 import { documentProfile } from './documents.ts'
 import { profileLabel } from './profiles.ts'
@@ -19,7 +19,7 @@ export function FilePicker({ workspace: { sessions, active }, change, closeTab }
   const root = useRef<HTMLDivElement>(null),
     toggle = useRef<HTMLButtonElement>(null)
   const selected = sessions.find((i) => i.key === active)
-  const homeLabel = t('Поддерживаемые DAT', 'Supported DAT files')
+  const homeLabel = t('Главная', 'Home')
   const selectedKey = selected?.key ?? DEFAULT
   const entries = [
     ...sessions.map((s, i) => ({
@@ -103,7 +103,7 @@ export function FilePicker({ workspace: { sessions, active }, change, closeTab }
           setOpen(!open)
         }}
       >
-        {selected ? <FileText /> : <Database />}
+        {selected ? <FileText /> : <Home />}
         <strong>{selected?.file.name ?? homeLabel}</strong>
         {selected && unsaved(selected.history) && <i className="unsaved" />}
         <ChevronDown />
@@ -142,7 +142,7 @@ export function FilePicker({ workspace: { sessions, active }, change, closeTab }
                   aria-label={entry.name + (entry.local ? ' · ' + entry.detail : '')}
                   onClick={() => choose(entry.key)}
                 >
-                  {selectedKey === entry.key ? <Check /> : entry.local ? <FileText /> : <Database />}
+                  {selectedKey === entry.key ? <Check /> : entry.local ? <FileText /> : <Home />}
                   <span>{entry.name}</span>
                   {entry.dirty && <i className="unsaved" />}
                   <small>{entry.detail}</small>

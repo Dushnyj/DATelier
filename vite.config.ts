@@ -6,6 +6,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     fs: {
+      // Vite serves public/ separately; this denies direct filesystem access
+      // to the private normalized corpus and any other non-public DAT.
       deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/fixtures/local/**', '**/*.dat'],
     },
   },
