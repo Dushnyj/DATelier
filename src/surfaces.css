@@ -298,18 +298,6 @@ dialog article {
   .workspace.homeView {
     padding: 16px;
   }
-  .startCard {
-    gap: 12px;
-  }
-  .localOpen {
-    padding: 30px 18px;
-  }
-  .localOpen p {
-    font-size: 13px;
-  }
-  .localPrivacy {
-    font-size: 11px;
-  }
   .catalogGrid {
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 42px;
     padding-inline: 8px;
@@ -469,6 +457,49 @@ dialog article {
   }
   .preview header {
     gap: 2px;
+  }
+}
+@media (max-width: 700px) {
+  .startCard {
+    width: min(420px, 100%);
+  }
+  .startDesk {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .startDesk::before {
+    grid-row: 1;
+    aspect-ratio: 2.8;
+    background-position: 20% center;
+  }
+  .localOpen,
+  .startAlternative {
+    margin-inline: 18px;
+    padding-block: 19px;
+    gap: 7px;
+  }
+  .startDesk button {
+    height: 42px;
+    margin-top: 6px;
+  }
+  .localPrivacy {
+    font-size: 11px;
+    margin-top: 12px;
+  }
+}
+@media (max-height: 660px) {
+  .startDesk::before {
+    display: none;
+  }
+  .startDesk {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .startCard {
+    width: min(440px, 100%);
+  }
+  .localOpen,
+  .startAlternative {
+    padding-block: 14px;
+    gap: 6px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -649,19 +680,6 @@ dialog article {
   white-space: nowrap;
 }
 @media (max-width: 600px) {
-  .startAlternative {
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 10px;
-    padding: 13px;
-  }
-  .startAlternative > .outline {
-    grid-column: 1 / -1;
-    width: 100%;
-  }
-  .localOpen .primary {
-    width: 100%;
-    max-width: 320px;
-  }
   .createBody {
     gap: 10px;
   }

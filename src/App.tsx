@@ -119,6 +119,7 @@ export default function App() {
     [pending, setPending] = useState('')
   const [localeMenu, showLocale] = useState(false)
   const languageBox = useRef<HTMLDivElement>(null)
+  const localeTrigger = useRef<HTMLButtonElement>(null)
   const [drag, dragging] = useState(false),
     [busy, loading] = useState(false)
   const input = useRef<HTMLInputElement>(null),
@@ -453,6 +454,7 @@ export default function App() {
   function setLocale(l: Language) {
     setLang(l)
     showLocale(false)
+    localeTrigger.current?.focus()
     try {
       localStorage.setItem('datelier-lang', l)
     } catch {
@@ -492,7 +494,10 @@ export default function App() {
   useEffect(() => {
     function key(e: KeyboardEvent) {
       const el = e.target as HTMLElement
-      if (e.key === 'Escape') showLocale(false)
+      if (e.key === 'Escape' && localeMenu) {
+        showLocale(false)
+        localeTrigger.current?.focus()
+      }
       if (document.querySelector('dialog[open]') || !(e.ctrlKey || e.metaKey)) return
       if (e.code === 'KeyK') {
         e.preventDefault()
@@ -562,7 +567,7 @@ export default function App() {
     exportLabel = t('Скачать', 'Download')
   return (
     <Locale.Provider value={t}>
-      <header className="top">
+      <header className={home && sessions.length === 0 ? 'top atStart' : 'top'}>
         <div className="brand">
           <img src={logo} alt="" />
           <span>
@@ -589,7 +594,13 @@ export default function App() {
             </button>
           )}
           <div className="combo">
-            <button aria-label={fileLabel} className="plain openBtn" onClick={() => pick()} disabled={busy}>
+            <button
+              aria-label={fileLabel}
+              title={fileLabel}
+              className="plain openBtn"
+              onClick={() => pick()}
+              disabled={busy}
+            >
               <FolderOpen />
               <span>{fileLabel}</span>
             </button>
@@ -633,11 +644,19 @@ export default function App() {
           <HintButton label={t('Справка', 'Help')} onClick={() => setDialog('help')}>
             <CircleHelp />
           </HintButton>
-          <div className="lang" ref={languageBox}>
+          <div
+            className="lang"
+            ref={languageBox}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) showLocale(false)
+            }}
+          >
             <button
+              ref={localeTrigger}
               className="plain"
               aria-label={t('Язык', 'Language')}
               aria-expanded={localeMenu}
+              aria-controls={localeMenu ? 'language-options' : undefined}
               onClick={() => showLocale(!localeMenu)}
             >
               <img src={flags[lang]} alt="" />
@@ -645,7 +664,7 @@ export default function App() {
               <ChevronDown className="small" />
             </button>
             {localeMenu && (
-              <div className="menu">
+              <div className="menu" id="language-options">
                 {(['ru', 'en'] as const).map((l) => (
                   <button key={l} lang={l} aria-current={lang === l} onClick={() => setLocale(l)}>
                     <img src={flags[l]} alt="" />

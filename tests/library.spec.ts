@@ -4,6 +4,56 @@ import { blank } from '../src/model.ts'
 import { writePlain } from '../src/plain.ts'
 import { encodeGamekit413 } from '../src/gamekit413.ts'
 
+test('start actions fit both languages, stay local and restore language focus after Escape', async ({
+  page,
+}) => {
+  const files: string[] = []
+  page.on('request', (request) => {
+    if (/\/originals\/|\.dat(?:[?#]|$)/i.test(request.url())) files.push(request.url())
+  })
+  await page.goto('./')
+  const toggle = page.locator('.lang button[aria-expanded]')
+  await toggle.press('Enter')
+  const en = page.getByRole('button', { name: 'English' })
+  await en.focus()
+  await page.keyboard.press('Escape')
+  await expect(toggle).toBeFocused()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  for (const locale of ['ru', 'en']) {
+    if (locale === 'en') {
+      await toggle.press('Enter')
+      await en.press('Enter')
+      await expect(toggle).toBeFocused()
+    }
+    await expect(page.locator('html')).toHaveAttribute('lang', locale)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+      locale === 'ru' ? 'Откройте DAT-файл' : 'Open a DAT file',
+    )
+    for (const [width, height] of [
+      [320, 640],
+      [390, 844],
+      [700, 860],
+      [701, 768],
+      [1280, 720],
+    ] as const) {
+      await page.setViewportSize({ width, height })
+      const buttons = page.locator('.startCard button')
+      await expect(buttons).toHaveCount(2)
+      for (const button of await buttons.all()) await expect(button).toBeInViewport({ ratio: 1 })
+      for (const region of ['.top', '.homeView', '.startDesk']) {
+        expect(await page.locator(region).evaluate((el) => el.scrollWidth - el.clientWidth), region).toBe(0)
+      }
+    }
+  }
+  await toggle.press('Enter')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByRole('button', { name: 'Open local DAT' })).toBeFocused()
+  expect(files).toEqual([])
+})
+
 test('home and schema browsing never request client files; DAT can be opened by dropping a local file', async ({
   page,
 }) => {
