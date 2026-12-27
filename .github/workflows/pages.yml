@@ -1,36 +1,114 @@
-name: Publish DATelier
+name: DATelier · SDK & Pages
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
+
 permissions:
   contents: read
-  pages: read
+
 concurrency:
-  group: datelier-pages
+  group: publish-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      version: ${{ steps.sdk.outputs.version }}
+      published: ${{ steps.sdk.outputs.published }}
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run check
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v4
+      - run: npm run verify:sdk
+      - id: sdk
+        name: Pack SDK and check released runtime
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          mkdir release
+          npm pack ./sdk-dist --ignore-scripts --pack-destination release
+          cd release
+          file="datelier-$version.tgz"
+          sha256sum "$file" > SHA256SUMS
+          # README edits are not runtime releases. A change to JS, types,
+          # exports or dependencies requires a new immutable package version.
+          mkdir runtime
+          tar -xzf "$file" -C runtime --strip-components=1
+          (cd runtime && node -e "const {exports:e,dependencies:d,engines:g,type:t}=require('./package.json');console.log(JSON.stringify([e,d,g,t]))" &&
+            find . -type f \( -name '*.js' -o -name '*.d.ts' \) -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) | sha256sum > runtime.sha256
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/sdk-v$version/runtime.sha256"
+          status=$(curl -sSL --retry 3 -o "$RUNNER_TEMP/previous" -w '%{http_code}' "$url")
+          case "$status" in
+            200)
+              cmp -s runtime.sha256 "$RUNNER_TEMP/previous" || {
+                echo "::error::SDK runtime changed. Bump package.json and package-lock.json before publishing."
+                exit 1
+              }
+              echo "published=true" >> "$GITHUB_OUTPUT" ;;
+            404) echo "published=false" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::Release check returned HTTP $status"; exit 1 ;;
+          esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sdk
+          path: |
+            release/*.tgz
+            release/SHA256SUMS
+            release/runtime.sha256
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: github.ref == 'refs/heads/main'
         with:
           path: dist
 
-  deploy:
-    if: github.ref == 'refs/heads/main'
+  release:
+    if: github.ref == 'refs/heads/main' && vars.SDK_AUTO_RELEASE == 'true' && needs.build.outputs.published == 'false'
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sdk
+          path: release
+      - name: Publish new SDK version without overwriting existing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum --check SHA256SUMS)
+          tag="sdk-v$VERSION"
+          git config user.name Dushnyj
+          git config user.email 223657603+Dushnyj@users.noreply.github.com
+          git tag -a "$tag" "$GITHUB_SHA" -m "DATelier SDK $VERSION"
+          git push origin "refs/tags/$tag"
+          gh release create "$tag" --verify-tag --title "DATelier SDK $VERSION" \
+            --notes "ESM · Node.js 24+ · [SDK](https://github.com/$GITHUB_REPOSITORY/blob/$tag/docs/sdk.md)" \
+            "release/datelier-$VERSION.tgz" release/SHA256SUMS release/runtime.sha256
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       pages: write
       id-token: write
@@ -39,4 +117,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

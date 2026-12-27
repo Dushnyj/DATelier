@@ -3,3 +3,4 @@
 *.woff2 binary
 *.dat binary
 *.mp3 binary
+*.cmd text eol=crlf

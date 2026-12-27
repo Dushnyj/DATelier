@@ -1,5 +1,6 @@
 node_modules/
 dist/
+sdk-dist/
 test-results/
 playwright-report/
 *.log
@@ -13,3 +14,19 @@ playwright-report/
 .vscode/
 .serena/
 /fixtures/local/
+/exports/
+/reports/
+/coverage/
+.idea/
+Thumbs.db
+*.pem
+*.pfx
+*.key
+*.tgz
+*.utx
+*.xdat
+*.dll
+*.exe
+*.zip
+*.7z
+*.rar
