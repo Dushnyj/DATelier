@@ -1,8 +1,7 @@
-import { hasLocalDatFixtures } from './localFixture.ts'
+import { readNormalizedOriginal } from './originals.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { createDocument, isStructuredDocument, makeDocument, parseDocument } from '../src/documents.ts'
 import { decodeLineage413, isLineage413 } from '../src/lineage413.ts'
 import { originalNames, profileForFilename } from '../src/profiles.ts'
@@ -26,8 +25,6 @@ import {
   presentStructuredDifferences,
   structuredGroups,
 } from '../src/structuredComparison.ts'
-
-const fixtureTest = hasLocalDatFixtures ? test : test.skip
 
 const t = (_ru: string, en: string) => en
 const sha = (payload: Uint8Array) => createHash('sha256').update(payload).digest('hex')
@@ -167,10 +164,10 @@ function editRows(profile: StructuredProfileId, rows: StructuredRow[]) {
 }
 
 for (const [profile, filename, count, size, hash] of fixtures) {
-  fixtureTest(
+  test(
     `${filename}: exact full standard payload, conditional edits, and encrypted export`,
     async () => {
-      const original = await readFile('fixtures/local/scryde-high-five/' + filename)
+      const original = readNormalizedOriginal(filename)
       const payload = await decodeLineage413(original)
       assert.ok(isLineage413(original))
       assert.equal(payload.length, size)

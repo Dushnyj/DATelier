@@ -1,9 +1,8 @@
-import { hasLocalDatFixtures } from './localFixture.ts'
+import { readNormalizedOriginal } from './originals.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { crc32 } from 'node:zlib'
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { decodeLineage413, encodeLineage413, isLineage413 } from '../src/lineage413.ts'
 import { decodeGamekit413, encodeGamekit413, isGamekit413 } from '../src/gamekit413.ts'
 import {
@@ -22,8 +21,6 @@ import {
 } from '../src/documents.ts'
 import { blank, MAX_BYTES } from '../src/model.ts'
 import { blankTextRow } from '../src/textTable.ts'
-
-const fixtureTest = hasLocalDatFixtures ? test : test.skip
 
 const t = (_ru: string, en: string) => en
 const bytes = (base64: string) => new Uint8Array(Buffer.from(base64, 'base64'))
@@ -192,8 +189,8 @@ for (const [name, size, digest] of [
   ['ZoneName-e.dat', 43270, '1813056a5d46781ee85c7820cf5cd9b128dc93e12c347d15e1938cabbd9e298a'],
   ['zonename-ru.dat', 43270, '1813056a5d46781ee85c7820cf5cd9b128dc93e12c347d15e1938cabbd9e298a'],
 ] as const) {
-  fixtureTest(name + ' decodes to the independently verified standard payload', async () => {
-    const data = await readFile(new URL('../fixtures/local/scryde-high-five/' + name, import.meta.url))
+  test(name + ' decodes to the independently verified standard payload', async () => {
+    const data = readNormalizedOriginal(name)
     assert.equal(detectDatContainer(data), 'Lineage2Ver413')
     const decoded = await decodeLineage413(data)
     assert.equal(decoded.length, size)

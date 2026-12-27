@@ -1,5 +1,4 @@
-import { hasLocalDatFixtures } from './localFixture.ts'
-import { readLegacyGamekitFixture } from './legacyGamekitFixture.ts'
+import { readOriginal } from './originals.ts'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
@@ -14,8 +13,6 @@ import {
 import type { StructuredRow } from '../src/structuredTable.ts'
 import type { StructuredProfileId, StructuredValue } from '../src/structuredProfiles.ts'
 import { neutralMiscProfiles } from '../src/neutralMiscProfiles.ts'
-
-const fixtureTest = hasLocalDatFixtures ? test : test.skip
 
 const t = (_ru: string, en: string) => en
 
@@ -67,14 +64,14 @@ function editedRow(profile: MiscId, row: StructuredRow) {
 
 for (const [profile, count, size, hash] of fixtures) {
   const schema = neutralMiscProfiles[profile]
-  fixtureTest(
+  test(
     schema.filename + ': exact binary preservation, edited encrypted export, and project formats',
     async () => {
       assert.equal(profileForFilename(schema.filename), profile)
       assert.equal(profileForFilename(schema.filename.toUpperCase()), profile)
       assert.ok(originalNames.some((name) => name.toLowerCase() === schema.filename.toLowerCase()))
       const source = new Uint8Array(
-        await readLegacyGamekitFixture('fixtures/local/scryde-high-five/' + schema.filename),
+        readOriginal(schema.filename),
       )
       const { payload, crcProfile } = await decodeGamekit413WithProfile(source)
       assert.equal(crcProfile, schema.crcProfile)
@@ -137,12 +134,12 @@ test('uncounted tables preserve fixed row count and virtual positional identity'
   }
 })
 
-fixtureTest(
+test(
   'TransformData keeps both original records sharing id/bin; each exact triple is distinct',
   async () => {
     const doc = await parseDocument(
       'transformdata.dat',
-      await readLegacyGamekitFixture('fixtures/local/scryde-high-five/transformdata.dat'),
+      readOriginal('transformdata.dat'),
       t,
     )
     assert.ok(isStructuredDocument(doc))

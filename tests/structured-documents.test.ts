@@ -1,8 +1,6 @@
-import { hasLocalDatFixtures } from './localFixture.ts'
-import { readLegacyGamekitFixture } from './legacyGamekitFixture.ts'
+import { readOriginal } from './originals.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
 import {
   createDocument,
   parseDocument,
@@ -15,7 +13,6 @@ import { session, workspaceReducer, snapshot, unsaved } from '../src/Workspace.t
 import { decodeGamekit413WithProfile } from '../src/gamekit413.ts'
 import { readStructuredTable, createStructuredRow } from '../src/structuredTable.ts'
 
-const fixtureTest = hasLocalDatFixtures ? test : test.skip
 const t = (_ru: string, en: string) => en
 
 test('registry routes four structured EN/RU families and exposes the supported originals', () => {
@@ -82,9 +79,8 @@ test('history and immutable source snapshots retain compound identity', () => {
   assert.equal(state.sessions[0].history.rows.length, 1)
   assert.deepEqual(right.history.rows, rows)
 })
-fixtureTest(
+test(
   'real structured payloads route to correct schema with all rows and exact original export',
-  { skip: !existsSync('fixtures/local/scryde-high-five/npcname-e.dat') },
   async () => {
     for (const [profile, count] of [
       ['npcname', 11503],
@@ -94,7 +90,7 @@ fixtureTest(
     ] as const) {
       for (const l of ['e', 'ru']) {
         const name = profile + '-' + l + '.dat'
-        const bytes = await readLegacyGamekitFixture('fixtures/local/scryde-high-five/' + name)
+        const bytes = readOriginal(name)
         const doc = await parseDocument(name, bytes, t)
         assert.ok(isStructuredDocument(doc))
         assert.equal(doc.rows.length, count)

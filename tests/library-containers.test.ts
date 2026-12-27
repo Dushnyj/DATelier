@@ -1,8 +1,7 @@
-import { hasLocalDatFixtures } from './localFixture.ts'
+import { checksums, readNormalizedOriginal } from './originals.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { crc32 } from 'node:zlib'
 import { DAT_CONTAINERS, decodeDatContainer } from '../src/datContainer.ts'
 import {
@@ -13,21 +12,15 @@ import {
   type ExportSource,
 } from '../src/documents.ts'
 
-const fixtureTest = hasLocalDatFixtures ? test : test.skip
-
 const t = (_ru: string, en: string) => en
-const history: { name: string; payloadSha256: string; payloadBytes: number; normalizedSha256: string }[] =
-  JSON.parse(await readFile('docs/library-source.json', 'utf8'))
 const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
-assert.equal(history.length, 78)
+assert.equal(checksums.length, 78)
 
-// Every full original, not just small synthetic rows: validate the migrated
-// payload, the real schema's serialization and each of the seven DAT envelopes.
-for (const record of history) {
-  fixtureTest(
+for (const record of checksums) {
+  test(
     `${record.name}: normalized source and all seven output containers preserve the complete table`,
     async () => {
-      const bytes = await readFile('fixtures/local/scryde-high-five/' + record.name)
+      const bytes = readNormalizedOriginal(record.name)
       assert.equal(digest(bytes), record.normalizedSha256)
       const decoded = await decodeDatContainer(bytes, record.name)
       assert.equal(decoded.container, 'Lineage2Ver413')

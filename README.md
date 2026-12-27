@@ -13,8 +13,7 @@
   <a href="https://dushnyj.github.io/DATelier/"><strong>Открыть редактор ↗</strong></a>
   · <a href="docs/library.md">Таблицы и форматы</a>
   · <a href="docs/sdk.md">SDK</a>
-  · <a href="docs/releases.md">Релизы</a>
-  · <a href="docs/verification.md">Проверки</a>
+  · <a href="https://github.com/Dushnyj/DATelier/releases">Релизы</a>
 </p>
 
 ![Редактор DATelier с открытым локальным systemmsg-ru.dat](docs/desktop.png)
@@ -46,9 +45,7 @@
 | Задача | Где искать |
 | --- | --- |
 | Найти файл, схему, ограничения и примеры редактирования | [Справочник таблиц](docs/library.md) |
-| Проверить совместимость и обратное сохранение | [Результаты проверок](docs/verification.md) |
-| Читать и менять DAT из кода без React | [API SDK](docs/sdk.md) · [Установка и обновление](docs/releases.md) · [Аудит](docs/sdk-audit.md) |
-| Разобраться в исходном коде и локальных образцах | [Разработка](docs/development.md) |
+| Читать и менять DAT из кода без React | [API SDK](docs/sdk.md) · [Установка и обновление](docs/releases.md) |
 
 ### Горячие клавиши
 
@@ -76,11 +73,11 @@ npm run start
 
 ### Проверки
 
-Используйте Node.js 24+. Для браузерных тестов в Windows нужен Chrome, в Linux — Chromium (`npx playwright install --with-deps chromium`).
+Тесты работают на встроенной библиотеке из 78 DAT. Копии клиента и дополнительные образцы не нужны. Для браузерных тестов в Windows нужен Chrome, в Linux — Chromium (`npx playwright install --with-deps chromium`).
 
 ```sh
-npm run check
-npm run test:sdk-package
+npm run check        # тесты, сборка, установка пакета SDK и проверка редактора в браузере
+npm run verify:sdk   # чтение и обратное сохранение всех оригиналов через API SDK
 ```
 
 Сборка веб-редактора: [GitHub Actions](https://github.com/Dushnyj/DATelier/actions/workflows/pages.yml). Пакет для приложений: [GitHub Releases](https://github.com/Dushnyj/DATelier/releases).

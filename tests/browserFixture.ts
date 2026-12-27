@@ -1,23 +1,10 @@
-import { test, type Page } from '@playwright/test'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { originalFiles } from '../src/catalog.ts'
+import type { Page } from '@playwright/test'
+import { readOriginal } from './originals.ts'
 
-export function publishedOriginalPath(name: string) {
-  const entry = originalFiles.find((item) => item.name.toLowerCase() === name.toLowerCase())
-  if (!entry) throw Error('Unknown published original fixture: ' + name)
-  return join('public/originals', entry.name)
-}
-
-export function fixtureBytes(name: string): Buffer {
-  // The actual public library is available in CI; there is no need to skip
-  // browser fixtures on an ordinary checkout. Keep the explicit lean-test mode.
-  test.skip(process.env.DATELIER_SKIP_LOCAL_FIXTURES === '1', 'Explicit no-fixtures browser run.')
-  return readFileSync(publishedOriginalPath(name))
-}
+export { readOriginal as fixtureBytes }
 
 export function fixtureFile(name: string) {
-  return { name, mimeType: 'application/octet-stream', buffer: fixtureBytes(name) }
+  return { name, mimeType: 'application/octet-stream', buffer: readOriginal(name) }
 }
 
 export async function chooseScrydeFixture(page: Page, name: string, label = 'Открыть файл') {

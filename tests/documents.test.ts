@@ -1,8 +1,6 @@
-import { hasLocalDatFixtures } from './localFixture.ts'
-import { readLegacyGamekitFixture } from './legacyGamekitFixture.ts'
+import { readOriginal } from './originals.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
 import {
   createDocument,
   compatible,
@@ -18,8 +16,6 @@ import { originalNames, profileForFilename, textProfiles, type TextProfileId } f
 import { blankTextRow, patchText, type TextRow } from '../src/textTable.ts'
 import { session, workspaceReducer, snapshot, unsaved } from '../src/Workspace.ts'
 import { blank } from '../src/model.ts'
-
-const fixtureTest = hasLocalDatFixtures ? test : test.skip
 
 const t = (_ru: string, en: string) => en
 const counts = { sysstring: 3674, npcstring: 6341, classinfo: 12, instantzonedata: 187, obscene: 0 }
@@ -38,12 +34,10 @@ test('registry exposes the supported EN/RU families and handles edited filenames
 for (const profile of Object.keys(textProfiles) as TextProfileId[]) {
   for (const lang of ['e', 'ru']) {
     const name = profile + '-' + lang + '.dat'
-    const path = new URL('../fixtures/local/scryde-high-five/' + name, import.meta.url)
-    fixtureTest(
+    test(
       name + ': routes, edits, exports and reopens encrypted DAT, JSON and TSV',
-      { skip: !existsSync(path) },
       async () => {
-        const source = new Uint8Array(readLegacyGamekitFixture(path))
+        const source = new Uint8Array(readOriginal(name))
         const doc = await parseDocument(name, source, t)
         assert.ok(isTextDocument(doc))
         assert.equal(doc.profile, profile)

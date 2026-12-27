@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { crc32 } from 'node:zlib'
-import { hasLocalDatFixtures, privateFixtureDirectory } from './localFixture.ts'
+import { checksums, readNormalizedOriginal } from './originals.ts'
 import { originalNames } from '../src/profiles.ts'
 import { originalFiles, originalFile, originalProfileForBytes, preferredFilename } from '../src/catalog.ts'
 import {
@@ -16,48 +16,32 @@ import {
 } from '../src/documents.ts'
 import { join } from 'node:path'
 
-const folder = privateFixtureDirectory
-const index: { name: string; bytes: number; tag: string; sha256: string }[] = JSON.parse(
-  await readFile('tests/fixtures/library-catalog.json', 'utf8'),
-)
-
-test('private fixture metadata covers 78 supported filenames with unique case-insensitive names', () => {
-  assert.equal(index.length, 78)
-  assert.deepEqual(index.map((row) => row.name.toLowerCase()).sort(), [...originalNames].sort())
-  assert.equal(new Set(index.map((r) => r.name.toLowerCase())).size, index.length)
-  for (const entry of index) {
+test('reference hashes cover 78 supported filenames with unique case-insensitive names', () => {
+  assert.equal(checksums.length, 78)
+  assert.deepEqual(checksums.map((row) => row.name.toLowerCase()).sort(), [...originalNames].sort())
+  assert.equal(new Set(checksums.map((r) => r.name.toLowerCase())).size, checksums.length)
+  for (const entry of checksums) {
     assert.match(entry.name, /^[a-z0-9._-]+\.dat$/i)
-    assert.equal(entry.tag, 'Lineage2Ver413')
+    assert.match(entry.normalizedSha256, /^[0-9a-f]{64}$/)
     assert.match(entry.sha256, /^[0-9a-f]{64}$/)
     assert.ok(entry.bytes > 28)
   }
   for (const name of ['systemmsg-ru.dat', 'systemmsg-e.dat', 'skillgrp.dat'])
-    assert.ok(index.some((row) => row.name === name))
+    assert.ok(checksums.some((row) => row.name === name))
 })
-test(
-  'optional private regression corpus exactly matches its recorded hashes',
-  { skip: !hasLocalDatFixtures },
-  async () => {
-    assert.deepEqual((await readdir(folder)).sort(), index.map((r) => r.name).sort())
-    for (const entry of index) {
-      const bytes = await readFile(join(folder, entry.name))
-      assert.equal(bytes.length, entry.bytes)
-      assert.equal(bytes.subarray(0, 28).toString('utf16le'), entry.tag)
-      assert.equal(bytes.readUInt32LE(bytes.length - 8), crc32(bytes.subarray(0, -20)))
-      assert.equal(createHash('sha256').update(bytes).digest('hex'), entry.sha256)
-    }
-  },
-)
+
+test('the 78 standard 413 test inputs match the recorded hashes and CRCs', () => {
+  for (const entry of checksums) {
+    const bytes = readNormalizedOriginal(entry.name)
+    assert.equal(bytes.length, entry.bytes)
+    assert.equal(bytes.subarray(0, 28).toString('utf16le'), 'Lineage2Ver413')
+    assert.equal(bytes.readUInt32LE(bytes.length - 8), crc32(bytes.subarray(0, -20)))
+    assert.equal(digest(bytes), entry.normalizedSha256, entry.name)
+  }
+})
 
 const t = (_ru: string, en: string) => en
-const history: {
-  name: string
-  tag: string
-  payloadSha256: string
-  payloadBytes: number
-  sha256: string
-}[] = JSON.parse(await readFile('docs/library-source.json', 'utf8'))
-const historyByName = new Map(history.map((record) => [record.name, record]))
+const historyByName = new Map(checksums.map((record) => [record.name, record]))
 const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
 
 test('published originals match the supported registry and all canonical names exactly', async () => {
@@ -103,9 +87,6 @@ test('original loading is explicit, case-insensitive, checks size and hash, and 
   await assert.rejects(originalFile(entry.name, t), /Could not load original/)
 })
 
-// Always exercise the actual published library, even on a clean checkout
-// with no normalized, developer-local regression corpus. Verify the parsed
-// table against the previously measured raw payload hash and unchanged bytes.
 for (const entry of originalFiles) {
   test(`${entry.name}: public original envelope, fingerprint, full schema, and unchanged download`, async () => {
     const sourceRecord = historyByName.get(entry.name)!

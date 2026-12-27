@@ -1,5 +1,4 @@
-import { hasLocalDatFixtures } from './localFixture.ts'
-import { readLegacyGamekitFixture } from './legacyGamekitFixture.ts'
+import { readOriginal } from './originals.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -16,8 +15,6 @@ import {
 } from '../src/structuredTable.ts'
 import { patchStructuredRecord } from '../src/structuredEditing.ts'
 import { diffStructured, mergeStructured, structuredGroups } from '../src/structuredComparison.ts'
-
-const fixtureTest = hasLocalDatFixtures ? test : test.skip
 
 const t = (_ru: string, en: string) => en
 const profile = 'eula' as StructuredProfileId
@@ -47,10 +44,10 @@ const fixtures = [
 ] as const
 
 for (const [name, size, textLength, start, prefix, hash] of fixtures) {
-  fixtureTest(
+  test(
     name + ': uncounted single record preserves the exact original payload and all document formats',
     async () => {
-      const original = await readLegacyGamekitFixture('fixtures/local/scryde-high-five/' + name)
+      const original = readOriginal(name)
       const { payload, crcProfile } = await decodeGamekit413WithProfile(original)
       assert.equal(crcProfile, 'GamekitData413')
       assert.equal(payload.length, size)

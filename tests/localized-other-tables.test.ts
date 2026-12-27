@@ -1,5 +1,4 @@
-import { hasLocalDatFixtures } from './localFixture.ts'
-import { readLegacyGamekitFixture } from './legacyGamekitFixture.ts'
+import { readOriginal } from './originals.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -23,8 +22,6 @@ import { diffStructured, mergeStructured, structuredGroups } from '../src/struct
 import { patchStructuredRecord } from '../src/structuredEditing.ts'
 import { readTextTable, writeTextTable, type TextRow } from '../src/textTable.ts'
 
-const fixtureTest = hasLocalDatFixtures ? test : test.skip
-
 const t = (_ru: string, en: string) => en
 const ascii = (text: string, terminated = true) => ({ text, mode: 'a' as const, terminated })
 const wide = (text: string, terminated = true) => ({ text, mode: 'u' as const, terminated })
@@ -39,10 +36,10 @@ const fixtures = [
 for (const [profile, count, size, hash] of fixtures)
   for (const lang of ['e', 'ru']) {
     const name = `${profile}-${lang}.dat`
-    fixtureTest(
+    test(
       name + ': exact binary roundtrip, independent identity, editable DAT/TSV/JSON',
       async () => {
-        const source = await readLegacyGamekitFixture('fixtures/local/scryde-high-five/' + name)
+        const source = readOriginal(name)
         const { payload, crcProfile } = await decodeGamekit413WithProfile(source)
         assert.equal(crcProfile, crc)
         assert.equal(getStructuredProfile(profile).crcProfile, crc)
@@ -135,11 +132,11 @@ test('variation effects with equal numeric prefixes are distinguished by all fiv
 
 for (const lang of ['e', 'ru']) {
   const name = `obscene-${lang}.dat`
-  fixtureTest(
+  test(
     name + ': empty original and populating the filter preserve original counted UINT/ASCF and CRC',
     async () => {
       assert.equal(profileForFilename(name.toUpperCase()), 'obscene')
-      const source = await readLegacyGamekitFixture('fixtures/local/scryde-high-five/' + name)
+      const source = readOriginal(name)
       const { payload, crcProfile } = await decodeGamekit413WithProfile(source)
       assert.equal(crcProfile, crc)
       assert.equal(payload.length, 17)

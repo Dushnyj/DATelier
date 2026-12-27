@@ -1,5 +1,4 @@
-import { hasLocalDatFixtures } from './localFixture.ts'
-import { readLegacyGamekitFixture } from './legacyGamekitFixture.ts'
+import { readOriginal } from './originals.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -13,8 +12,6 @@ import {
   writeTextTable,
 } from '../src/textTable.ts'
 import { MAX_ROWS, MAX_TEXT } from '../src/model.ts'
-
-const fixtureTest = hasLocalDatFixtures ? test : test.skip
 
 const t = (_ru: string, en: string) => en
 const fixtures = [
@@ -77,10 +74,10 @@ const fixtures = [
 ] as const
 
 for (const [name, count, size, hash, profile] of fixtures) {
-  fixtureTest(
+  test(
     `${name}: legacy payload, every record reserialized identically, encrypted edit preserves untouched rows and CRC profile`,
     async () => {
-      const original = await readLegacyGamekitFixture('fixtures/local/scryde-high-five/' + name)
+      const original = readOriginal(name)
       const decoded = await decodeGamekit413WithProfile(original)
       // Independently computed from the legacy Python decoder, including the exact trailer.
       assert.equal(decoded.payload.length, size)

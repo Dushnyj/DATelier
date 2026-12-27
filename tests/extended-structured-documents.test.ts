@@ -1,8 +1,6 @@
-import { hasLocalDatFixtures } from './localFixture.ts'
-import { readLegacyGamekitFixture } from './legacyGamekitFixture.ts'
+import { readOriginal } from './originals.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
 import {
   compatible,
   createDocument,
@@ -15,8 +13,6 @@ import { getStructuredProfile, type StructuredProfileId } from '../src/structure
 import { createStructuredRow, type StructuredRow, sameStructured } from '../src/structuredTable.ts'
 import { decodeGamekit413WithProfile } from '../src/gamekit413.ts'
 import { diffStructured, mergeStructured, structuredGroups } from '../src/structuredComparison.ts'
-
-const fixtureTest = hasLocalDatFixtures ? test : test.skip
 
 const t = (_ru: string, en: string) => en
 const fixtures = [
@@ -49,11 +45,10 @@ test('registry includes all six additional EN/RU schema pairs in the supported c
 for (const [profile, count, crc] of fixtures) {
   for (const lang of ['e', 'ru']) {
     const name = profile + '-' + lang + '.dat'
-    fixtureTest(
+    test(
       name + ': common document routes and export preserve every row plus original CRC metadata',
-      { skip: !existsSync('fixtures/local/scryde-high-five/' + name) },
       async () => {
-        const original = await readLegacyGamekitFixture('fixtures/local/scryde-high-five/' + name)
+        const original = readOriginal(name)
         const doc = await parseDocument(name, original, t)
         assert.ok(isStructuredDocument(doc))
         assert.equal(doc.profile, profile)

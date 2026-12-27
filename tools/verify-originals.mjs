@@ -7,7 +7,7 @@ import { datChecksum, datHeader, readDatChecksum } from '../src/datChecksum.ts'
 import { originalNames } from '../src/profiles.ts'
 
 const manifest = JSON.parse(await readFile(new URL('../src/originals.json', import.meta.url), 'utf8'))
-const history = JSON.parse(await readFile(new URL('../docs/library-source.json', import.meta.url), 'utf8'))
+const history = JSON.parse(await readFile(new URL('./library-checksums.json', import.meta.url), 'utf8'))
 const byName = new Map(history.map((record) => [record.name, record]))
 const digest = (data) => createHash('sha256').update(data).digest('hex')
 assert.deepEqual(manifest.map((row) => row.name.toLowerCase()).sort(), [...originalNames].sort())

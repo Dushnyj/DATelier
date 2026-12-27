@@ -1,5 +1,4 @@
-import { hasLocalDatFixtures } from './localFixture.ts'
-import { readLegacyGamekitFixture } from './legacyGamekitFixture.ts'
+import { readOriginal } from './originals.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -19,8 +18,6 @@ import {
   type StructuredRow,
 } from '../src/structuredTable.ts'
 import { diffStructured, mergeStructured, structuredGroups } from '../src/structuredComparison.ts'
-
-const fixtureTest = hasLocalDatFixtures ? test : test.skip
 
 const t = (_ru: string, en: string) => en
 const sha = (payload: Uint8Array) => createHash('sha256').update(payload).digest('hex')
@@ -146,10 +143,10 @@ const editFirst = (profile: StructuredProfileId, row: StructuredRow, originalPay
 }
 
 for (const [profile, filename, count, size, crc, hash] of fixtures) {
-  fixtureTest(
+  test(
     `${filename}: original full payload, exact row identities, and edited encrypted export`,
     async () => {
-      const original = await readLegacyGamekitFixture(`fixtures/local/scryde-high-five/${filename}`)
+      const original = readOriginal(filename)
       const { payload, crcProfile } = await decodeGamekit413WithProfile(original)
       assert.equal(crcProfile, crc)
       assert.equal(payload.length, size)
@@ -198,11 +195,11 @@ for (const [profile, filename, count, size, crc, hash] of fixtures) {
   )
 }
 
-fixtureTest(
+test(
   'Recipe-c MAT2 count and pair members are validated without losing a duplicate recipe ID',
   async () => {
     const recipe = await decodeGamekit413WithProfile(
-      await readLegacyGamekitFixture('fixtures/local/scryde-high-five/Recipe-c.dat'),
+      readOriginal('Recipe-c.dat'),
     )
     const rows = readStructuredTable(recipe.payload, 'recipe-c', t)
     const duplicate = rows.filter((row) => row.values.id_recipe === 5008)
@@ -218,11 +215,11 @@ fixtureTest(
   },
 )
 
-fixtureTest(
+test(
   'CharGrp preserves the last empty record and rejects missing/reordered positions and invalid fixed hair array length',
   async () => {
     const source = await decodeGamekit413WithProfile(
-      await readLegacyGamekitFixture('fixtures/local/scryde-high-five/chargrp.dat'),
+      readOriginal('chargrp.dat'),
     )
     const rows = readStructuredTable(source.payload, 'chargrp', t)
     assert.equal(rows.at(-1)?.id, '17')

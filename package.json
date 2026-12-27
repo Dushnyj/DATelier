@@ -23,9 +23,6 @@
     "check": "npm test && npm run build && npm run test:sdk-package && npm run test:e2e",
     "start": "node tools/verify-originals.mjs --dist && vite preview --host 127.0.0.1 --base /DATelier/ --open /DATelier/",
     "format": "prettier --write src tests tools vite.config.ts playwright.config.ts",
-    "fixtures": "node tools/import-fixtures.mjs",
-    "verify:fixtures": "node tools/verify-fixtures.mjs",
-    "restore:originals": "node tools/restore-originals.mjs",
     "verify:originals": "node tools/verify-originals.mjs"
   },
   "dependencies": {

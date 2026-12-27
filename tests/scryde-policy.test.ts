@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { checksums } from './originals.ts'
 import { DAT_CONTAINERS, decodeDatContainer, detectDatContainer } from '../src/datContainer.ts'
 import {
   createDocument,
@@ -95,13 +95,8 @@ test('new Gamekit files for schemas verified only in standard 413 use canonical 
 })
 
 test('all supported filenames use their recorded Scryde checksum defaults', () => {
-  // Metadata only: the source DAT corpus need not be present for this test.
-  const records = JSON.parse(readFileSync('docs/library-source.json', 'utf8')) as {
-    name: string
-    crcHeader: string
-  }[]
-  assert.equal(records.length, 78)
-  for (const { name, crcHeader } of records) {
+  assert.equal(checksums.length, 78)
+  for (const { name, crcHeader } of checksums) {
     const profile = profileForFilename(name)
     assert.ok(profile, name)
     assert.equal(createScrydeDocument(name, profile).crcProfile, crcHeader, name)

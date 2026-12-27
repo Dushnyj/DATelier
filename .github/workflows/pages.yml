@@ -15,7 +15,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     outputs:
       version: ${{ steps.sdk.outputs.version }}
       published: ${{ steps.sdk.outputs.published }}

@@ -1,8 +1,7 @@
-import { hasLocalDatFixtures } from './localFixture.ts'
+import { readNormalizedOriginal } from './originals.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { createDocument, isStructuredDocument, makeDocument, parseDocument } from '../src/documents.ts'
 import { decodeLineage413 } from '../src/lineage413.ts'
 import { originalNames, profileForFilename } from '../src/profiles.ts'
@@ -15,8 +14,6 @@ import {
   type StructuredRow,
 } from '../src/structuredTable.ts'
 import { diffStructured, mergeStructured, structuredGroups } from '../src/structuredComparison.ts'
-
-const fixtureTest = hasLocalDatFixtures ? test : test.skip
 
 const t = (_ru: string, en: string) => en
 const sha = (payload: Uint8Array) => createHash('sha256').update(payload).digest('hex')
@@ -65,10 +62,10 @@ const fixtures = [
 ] as const
 
 for (const [profile, filename, count, size, hash] of fixtures) {
-  fixtureTest(
+  test(
     filename + ': exact original payload, typed rows and standard encrypted exports',
     async () => {
-      const raw = await readFile('fixtures/local/scryde-high-five/' + filename)
+      const raw = readNormalizedOriginal(filename)
       assert.equal(header(raw), 'Lineage2Ver413')
       assert.equal(profileForFilename(filename.toUpperCase()), profile)
       assert.ok(originalNames.includes(filename.toLowerCase()))
