@@ -1,65 +1,75 @@
-<p align="center">
-  <img src="public/logo.svg" width="68" height="68" alt="Логотип DATelier">
-</p>
-
-<h1 align="center">DATelier</h1>
-
-<p align="center">
-  <strong>Браузерный редактор DAT-файлов Scryde High Five</strong><br>
-  78 файлов · 52 схемы · RU / EN
-</p>
+<h1 align="center">
+  <img src="public/logo.svg" width="64" height="64" alt=""><br>
+  DATelier
+</h1>
 
 <p align="center">
-  <a href="https://dushnyj.github.io/DATelier/"><strong>Открыть редактор ↗</strong></a>
-  · <a href="docs/library.md">Таблицы и форматы</a>
-  · <a href="docs/sdk.md">SDK</a>
-  · <a href="https://github.com/Dushnyj/DATelier/releases">Релизы</a>
+  <strong>Редактор DAT-файлов Lineage II для Scryde High Five</strong><br>
+  Поиск записей, сравнение таблиц и перенос правок прямо в браузере.
 </p>
 
-![Редактор DATelier с открытым локальным systemmsg-ru.dat](docs/desktop.png)
+<p align="center">
+  <a href="https://dushnyj.github.io/DATelier/"><strong>Открыть DATelier →</strong></a>
+  &nbsp;·&nbsp; <a href="docs/library.md">Справочник таблиц</a>
+  &nbsp;·&nbsp; <a href="docs/sdk.md">SDK</a>
+  &nbsp;·&nbsp; <a href="https://github.com/Dushnyj/DATelier/issues">Сообщить об ошибке</a>
+</p>
 
-Откройте DAT в браузере, сравните две версии таблицы и скачайте результат под исходным именем. Устанавливать редактор не нужно. Ваши файлы не загружаются на сервер. Правки хранятся в памяти вкладки до скачивания или перезагрузки.
+![SystemMsg в DATelier: список сообщений, параметры и предпросмотр в игре](docs/desktop.png)
 
-## Начало работы
+## Попробовать без файлов игры
 
-1. **Есть файл** — перетащите его в окно [редактора](https://dushnyj.github.io/DATelier/) или нажмите **Открыть локальный DAT**. Если подходят несколько схем, выберите нужную в диалоге.
-2. **Нет файла** — нажмите **Создать документ**, найдите таблицу по имени и выберите **Из оригинала** или **Пустая таблица**. Встроенный оригинал загрузится только после подтверждения.
-3. Измените запись. Для переноса правок из другого файла нажмите **Сравнить**, укажите источник и отметьте поля, которые хотите перенести. Источник не меняется.
-4. Нажмите **Скачать**. Перед заменой файла в клиенте сохраните резервную копию.
+1. Откройте [DATelier](https://dushnyj.github.io/DATelier/) и нажмите **Создать документ**.
+2. Выберите **Из оригинала**, найдите `systemmsg-ru.dat` и создайте документ.
+3. Найдите сообщение по ID или фрагменту текста. Измените цвет или расположение на экране и проверьте результат в предпросмотре.
+4. Нажмите **Скачать**. Чтобы продолжить работу позже, сохраните документ до закрытия вкладки.
+
+**Есть свой DAT?** Перетащите его в окно или нажмите **Открыть локальный DAT**. Редактор читает файл на вашем устройстве и предлагает скачать результат под исходным именем. Файл на диске не перезаписывается.
 
 <details>
-<summary>Стартовый экран, библиотека и мобильный редактор</summary>
+<summary><strong>Ещё три экрана:</strong> начало работы, создание документа и мобильный вид</summary>
 
-![Стартовый экран: прямое открытие файла и создание документа](docs/catalog.png)
+![Выбор между локальным DAT и созданием документа](docs/catalog.png)
 
-![Окно создания документа из оригинала или пустой таблицы](docs/create.png)
+![Создание документа из оригинала или пустой таблицы](docs/create.png)
 
-<img src="docs/mobile.png" width="320" alt="Редактор системных сообщений на телефоне">
+<p align="center"><img src="docs/mobile.png" width="320" alt="Редактор системных сообщений на телефоне"></p>
 
 </details>
 
-## Поддержка файлов
+## Что можно редактировать
 
-Профиль: **Scryde High Five — `GamekitData413`**. Редактор открывает DAT этого профиля и двоичные таблицы без контейнера. Для продолжения работы можно использовать JSON, для обмена с табличным редактором — TXT или TSV. Поддержка других хроник и сборок не заявлена.
+В библиотеке **78 файлов и 52 схемы**: 26 таблиц в двух языковых версиях и 26 общих. Основной профиль — **Scryde High Five** (`GamekitData413`). Совпадение имени файла из другой сборки не гарантирует, что его структура подойдёт.
 
-| Задача | Где искать |
+| Задача | С чего начать |
 | --- | --- |
-| Найти файл, схему, ограничения и примеры редактирования | [Справочник таблиц](docs/library.md) |
-| Читать и менять DAT из кода без React | [API SDK](docs/sdk.md) · [Установка и обновление](docs/releases.md) |
+| Изменить сообщение, название или описание | [Таблицы по языкам](docs/library.md#таблицы-по-языкам) — например, `systemmsg-ru.dat` и `skillname-e.dat` |
+| Найти параметры умения или предмета | [Общие таблицы](docs/library.md#общие-таблицы) — например, `skillgrp.dat` |
+| Вернуть свои изменения после обновления клиента | Откройте **новый** DAT как рабочий файл, нажмите **Сравнить** и укажите прежнюю версию как [источник правок](docs/library.md#сравнение-и-перенос) |
+| Перенести таблицу в другой инструмент | [Форматы файлов](docs/library.md#форматы-файлов) — DAT, двоичные таблицы, JSON, TXT и TSV |
 
-### Горячие клавиши
+<details>
+<summary><strong>Горячие клавиши</strong></summary>
 
 | Сочетание | Действие |
 | --- | --- |
-| `Ctrl + O` | Открыть файл |
-| `Ctrl + P` | Выбрать документ |
-| `Ctrl + K` | Поиск |
-| `Ctrl + S` | Скачать документ |
-| `Ctrl + Z` / `Ctrl + Y` | Отменить / повторить изменение |
+| <kbd>Ctrl</kbd> + <kbd>O</kbd> | Открыть файл |
+| <kbd>Ctrl</kbd> + <kbd>P</kbd> | Выбрать документ |
+| <kbd>Ctrl</kbd> + <kbd>K</kbd> | Перейти к поиску |
+| <kbd>Ctrl</kbd> + <kbd>S</kbd> | Скачать документ |
+| <kbd>Ctrl</kbd> + <kbd>Z</kbd> / <kbd>Ctrl</kbd> + <kbd>Y</kbd> | Отменить или повторить правку |
+
+</details>
+
+## DATelier SDK
+
+Для чтения, проверки и изменения DAT из кода используйте `datelier/sdk`. Вы передаёте библиотеке имя файла и байты, а полученный результат сохраняете сами. Для работы SDK не нужны React и встроенные оригиналы редактора.
+
+[Первый пример](docs/sdk.md#первый-запуск) · [Установка и обновление](docs/releases.md) · [Релизы на GitHub](https://github.com/Dushnyj/DATelier/releases)
 
 ## Локальный запуск
 
-В подготовленной папке Windows можно запустить [Start-DATelier.cmd](Start-DATelier.cmd). Для установки из репозитория понадобится **Node.js 24+** и npm.
+Для сборки нужны **Node.js 24+** и **npm**. Копия клиента не требуется.
 
 ```sh
 git clone https://github.com/Dushnyj/DATelier.git
@@ -69,23 +79,26 @@ npm run build
 npm run start
 ```
 
-Собранная версия откроется по адресу `/DATelier/` локального сервера. Для разработки используйте `npm run dev`. Не открывайте `dist/index.html` напрямую через `file://`.
+Откройте адрес с путём `/DATelier/`, который выведет сервер. Напрямую через `file://` редактор не запускается. В Windows после `npm ci` вместо двух последних команд можно использовать [Start-DATelier.cmd](Start-DATelier.cmd).
 
-### Проверки
+<details>
+<summary><strong>Разработка и проверка сборки</strong></summary>
 
-Тесты работают на встроенной библиотеке из 78 DAT. Копии клиента и дополнительные образцы не нужны. Для браузерных тестов в Windows нужен Chrome, в Linux — Chromium (`npx playwright install --with-deps chromium`).
+| Команда | Результат |
+| --- | --- |
+| `npm run dev` | Локальный сервер разработки |
+| `npm run check` | Тесты, сборка сайта и SDK, проверка установки SDK и браузерные сценарии |
+| `npm run verify:sdk` | Чтение, пересборка и повторное открытие всех 78 DAT через SDK |
+| `npm run pack:sdk` | Архив SDK в `sdk-dist/` |
 
-```sh
-npm run check        # тесты, сборка, установка пакета SDK и проверка редактора в браузере
-npm run verify:sdk   # чтение и обратное сохранение всех оригиналов через API SDK
-```
+Для браузерных тестов в Windows нужен Chrome, в Linux — Chromium (`npx playwright install --with-deps chromium`).
 
-Сборка веб-редактора: [GitHub Actions](https://github.com/Dushnyj/DATelier/actions/workflows/pages.yml). Пакет для приложений: [GitHub Releases](https://github.com/Dushnyj/DATelier/releases).
+[Сборки и проверки в GitHub Actions](https://github.com/Dushnyj/DATelier/actions/workflows/pages.yml)
 
-## Связанные проекты
-
-[UTXEngine](https://github.com/Dushnyj/UTXEngine) — текстуры игровых пакетов. [ProAtHome](https://github.com/Dushnyj/ProAtHome) — настройка интерфейса клиента с помощью обоих SDK.
+</details>
 
 ---
 
-DATelier — независимый проект, не являющийся официальным сервисом Scryde. Иконка GitHub: [Octicons](https://github.com/primer/octicons/blob/main/icons/mark-github-16.svg), [MIT](public/licenses/github-octicons.txt).
+**Другие инструменты** · [UTX Engine](https://github.com/Dushnyj/UTXEngine) для текстур · [Pro at Home](https://github.com/Dushnyj/ProAtHome) для настройки интерфейса игры
+
+DATelier — независимый проект, а не официальный сервис Scryde. Значок GitHub: [Octicons](https://github.com/primer/octicons/blob/main/icons/mark-github-16.svg) · [Лицензия MIT](public/licenses/github-octicons.txt).

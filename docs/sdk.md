@@ -1,45 +1,122 @@
-# DATelier SDK · Scryde High Five / GamekitData413
+# DATelier SDK
 
-[Установка и выпуск SDK](https://github.com/Dushnyj/DATelier/blob/main/docs/releases.md) · [Все версии](https://github.com/Dushnyj/DATelier/releases)
+[DATelier](https://github.com/Dushnyj/DATelier) · [Открыть редактор](https://dushnyj.github.io/DATelier/) · [Таблицы и форматы](https://github.com/Dushnyj/DATelier/blob/main/docs/library.md) · [Установка и версии](https://github.com/Dushnyj/DATelier/blob/main/docs/releases.md)
 
-ESM для Node.js ≥ 24 и современных браузеров. Вход — явно переданные DAT, результат — байты в памяти. Не ищет клиент, не записывает файлы, не использует интерфейс сайта, сеть или встроенную библиотеку DAT. Редактор и SDK используют одни кодеки и схемы.
+Библиотека для чтения, сравнения и изменения таблиц Scryde High Five без интерфейса редактора. Приложение передаёт байты и получает новые буферы. SDK не ищет папку игры, не отправляет файлы по сети и не записывает их на диск. Встроенная библиотека оригиналов в пакет не входит.
 
-Из репозитория после обычного `npm ci`: `npm run pack:sdk`. В другом проекте: `npm install /path/to/sdk-dist/datelier-1.0.0.tgz`. Готовая сборка также доступна в [GitHub Releases](https://github.com/Dushnyj/DATelier/releases). Публикация в npm не требуется. Экспорт — `datelier/sdk`. Каталог `sdk-dist` генерируется заново при сборке.
+**[Первый запуск](#первый-запуск) · [Чтение](#чтение-и-выборка) · [Правки](#операции-и-ключи) · [Проверка](#проверка-после-обновления-клиента) · [Сборка](#сборка-и-диагностика) · [Браузер](#использование-в-браузере)**
+
+## Первый запуск
+
+Нужны Node.js 24+ и npm. Установите [пакет из GitHub Releases](https://github.com/Dushnyj/DATelier/releases/tag/sdk-v1.0.0) в свой проект. Пример для версии `1.0.0`. Пакет доступен как ES-модуль с типами TypeScript, точка входа — `datelier/sdk`.
+
+```sh
+npm install --save-exact https://github.com/Dushnyj/DATelier/releases/download/sdk-v1.0.0/datelier-1.0.0.tgz
+```
+
+Сохраните пример как `example.mjs`, положите рядом копию `skillgrp.dat` и выполните `node example.mjs`. Пример меняет ссылку на иконку первого уровня умения с ID 1. Путь на диске задаёт приложение, а `file` обозначает имя документа в рабочем пространстве SDK.
 
 ```js
 import { readFile } from 'node:fs/promises'
 import { createWorkspace, serializeRecipe, parseRecipe } from 'datelier/sdk'
 
 const file = 'system/skillgrp.dat'
-const workspace = createWorkspace([{ path: file, bytes: await readFile(file) }])
+const bytes = await readFile('./skillgrp.dat')
+const workspace = createWorkspace([{ path: file, bytes }])
 const doc = await workspace.open(file)
-console.log(doc.schema.keyFields, doc.select({ skill_id: 1086 }, { limit: 3 }))
+const where = { skill_id: 1, skill_level: 1 }
+console.log(doc.schema.keyFields, doc.select(where))
 
 const recipe = {
   version: 1,
   operations: [{
-    id: 'skill-1086-1', file, kind: 'update',
-    where: { skill_id: 1086, skill_level: 1 },
-    values: { is_debuff: 1 },
+    id: 'change-icon',
+    file,
+    kind: 'update',
+    where,
+    values: { icon: 'icon.skill0002' },
   }],
 }
+
 const { report, pinned } = await workspace.preflight(recipe)
-if (!report.ok) throw Error(JSON.stringify(report.diagnostics))
+if (!report.ok) throw new Error(JSON.stringify(report.diagnostics))
 console.log(report.changes)
-const saved = serializeRecipe(pinned) // сохранить после проверки изменений
-const result = await workspace.build(parseRecipe(saved), { mode: 'atomic', requirePinned: true })
-if (!result.report.ok) throw Error(JSON.stringify(result.report.diagnostics))
+
+const saved = serializeRecipe(pinned)
+const result = await workspace.build(parseRecipe(saved), { requirePinned: true })
+if (!result.report.ok) throw new Error(JSON.stringify(result.report.diagnostics))
 for (const output of result.outputs) console.log(output.path, output.bytes.length)
 ```
 
-## Браузер и адаптер ProAtHome
+В оригинале из библиотеки DATelier ключи — `skill_id` и `skill_level`, исходная иконка — `icon.skill0001`. Вы увидите выбранную строку, различия и размер собранного DAT. **Файлы на диске не изменятся.** SDK проверяет структуру DAT, но не ищет текстуру в пакетах игры.
 
-Браузерная точка входа — тот же `datelier/sdk` при сборке приложения или импорт локального `./sdk.js` из `sdk-dist` без сборщика. Нужен безопасный контекст (HTTPS или localhost), `crypto.subtle`, `File`, `structuredClone`, `CompressionStream` и `DecompressionStream`. SDK не обращается к файловой системе, DOM или API ProAtHome.
+## Чтение и выборка
+
+SDK принимает только DAT в контейнере `GamekitData413` размером до 32 МиБ. Открытые таблицы, JSON-проекты и TSV доступны в [редакторе](https://dushnyj.github.io/DATelier/), но не подходят для `workspace.open`. JSON, который читает `parseRecipe`, описывает операции, а не содержимое таблицы.
+
+| Метод | Результат |
+| --- | --- |
+| `listSchemas()`, `getSchema(profile)` | Список схем или описание одной схемы: поля, ключи, ограничения числа строк |
+| `createWorkspace([{ path, bytes, profile }])` | Рабочее пространство со своей копией каждого массива байтов, включая Node.js `Buffer`. Профиль необязателен |
+| `await workspace.open(path)` | Снимок документа: `profile`, `schema`, `rowCount`, `container`, `crcProfile`, `sha256` |
+| `doc.select(where, { offset, limit })` | Копии строк. Без аргументов выбираются все строки. Все указанные поля должны совпадать без приведения типов. Параметры выборки необязательны |
+| `await workspace.compare(before, after)` | Различия двух входных файлов одной схемы по ключам. Перестановка строк сама по себе не считается изменением |
+| `await workspace.roundTrip(path)` | Повторное кодирование без правок с проверкой результата. Возвращает `{ path, bytes }` |
+
+Используйте относительные пути с `/`, например `system/skillgrp.dat`. При обращении к документу регистр важен, но два пути, отличающиеся только регистром, в одном рабочем пространстве запрещены. Для переименованного файла можно передать `profile`; он не должен противоречить известному имени.
+
+**Типы значений.** В структурированных таблицах строка ASCF хранится как `{ text, mode: 'a' | 'u', terminated: boolean }`, FLOAT32 — как `{ bits: число }` с беззнаковым 32-битным словом, списки и кортежи — как массивы. В простых текстовых таблицах поля `id`, `text`, `mode` и `terminated` находятся на одном уровне. При смене кодировки задайте согласованные значения вручную. Поля конкретного файла смотрите в `doc.schema.fields`.
+
+## Операции и ключи
+
+Рецепт `{ version: 1, operations: [...] }` описывает изменения относительно **исходного снимка**. У каждой операции есть уникальный строковый `id`, путь `file`, вид `kind` и необязательное свойство `enabled`. При `enabled: false` операция остаётся в рецепте, но не требует открытия файла.
+
+| `kind` | Что передать | Условие |
+| --- | --- | --- |
+| `update` | `where`, `values` | Ровно одна строка. Укажите только изменяемые поля, не меняя ключ |
+| `add` | `values` | Полная новая строка с уникальным ключом, `schema.canResize === true` |
+| `delete` | `where` | Ровно одна строка, `schema.canResize === true` |
+
+- Для `skillname` ключ — `id` и `level`, для `skillgrp` — `skill_id` и `skill_level`. Выбрать все уровни по одному ID можно, изменить одной операцией — нет.
+- Пустое условие или пустой набор значений недопустимы. Объединяйте правки одной строки в один `update`, иначе получите `CONFLICT`. Новые строки добавляются в конец в порядке рецепта.
+- Виртуальные поля (`virtual`) нельзя использовать в условиях или записывать. Если схема содержит такие поля, `compare` возвращает ошибку `UNSTABLE_KEY`, а не сопоставляет строки по позиции.
+
+## Проверка после обновления клиента
+
+1. Вызовите `workspace.preflight(recipe)`. Метод не меняет исходный рецепт. В `report.changes` проверьте `before`, `after` и `fields`. Если `report.ok` равен `false`, исправьте ошибки до сохранения.
+2. Сохраните `serializeRecipe(pinned)`. Для активных операций успешно проверенного файла `expected` содержит путь, вид операции, профиль, SHA-256, условие отбора и исходную строку. Для `add` вместо строки сохраняется `null`.
+3. После обновления игры создайте **новое** рабочее пространство с актуальными байтами. Передайте результат `parseRecipe(saved)` в `workspace.preview(recipe, { requirePinned: true })`. Этот вызов возвращает отчёт без сборки.
+4. Если изменились байты файла, но целевая запись по-прежнему совпадает, SDK выдаёт предупреждение `SOURCE_CHANGED`. Оно не блокирует сборку. Просмотрите предупреждения до выдачи результата пользователю.
+
+Если запись исчезла, стала неоднозначной, изменилась или добавляемый ключ уже занят, файл не собирается. Сверьте изменения вручную, подготовьте для новой цели операцию без старого `expected` и снова вызовите `preflight`. Правка без привязки при `requirePinned: true` даёт `PIN_REQUIRED`. Это относится и к операциям, которые были отключены при первой проверке и теперь включены без привязки.
+
+## Сборка и диагностика
+
+`workspace.build(recipe, options)` возвращает `{ report, outputs }`. Каждый элемент `outputs` содержит относительный путь `path` и новые байты `bytes` (`Uint8Array`).
+
+| Режим | Что произойдёт при ошибке в одном из файлов |
+| --- | --- |
+| `mode: 'atomic'` (по умолчанию) | `outputs` будет пустым для всего рецепта |
+| `mode: 'independent'` | Весь проблемный файл исключается, остальные результаты доступны в `outputs` |
+| `for await (const part of workspace.buildEach(recipe, { requirePinned: true }))` | Отдельный результат на файл в порядке первого упоминания |
+
+Каждая сборка начинается с исходных байтов. SDK открывает результат повторно и сверяет профиль, вариант CRC, число, порядок и значения строк. Атомарность касается только возврата буферов: подтверждение и запись на диск выполняет приложение.
+
+**Обработка ошибок:**
+
+- `report.ok` означает отсутствие ошибок, но не отсутствие предупреждений. Элементы `report.diagnostics` содержат `code`, `stage`, `file`, `operation`, `severity` и `message`. Неприменимые `file` и `operation` равны `null`.
+- `AMBIGUOUS_TARGET` — уточните условия до единственной строки. `READ_ONLY_FIELD` — уберите ключ из изменяемых полей. `FIXED_ROWS` — используйте изменение существующих записей вместо добавления или удаления.
+- Неверный путь, некорректный JSON или структура рецепта, а также ошибки отдельных вызовов `open`, `select`, `compare` и `roundTrip` могут привести к исключению. В `catch` проверьте `isSdkError(error)` перед чтением `error.diagnostic`.
+
+## Использование в браузере
+
+В приложении со сборщиком импортируйте `datelier/sdk`. Если сборщика нет, разместите `sdk.js` рядом с вашим модулем и замените путь импорта на `./sdk.js`. Нужен безопасный контекст (HTTPS или localhost), `crypto.subtle`, `File`, `structuredClone`, `CompressionStream` и `DecompressionStream`.
+
+Пример принимает массив `{ path, file }`, где `file` — браузерный `File`, а `path` совпадает с путём в ранее проверенном рецепте. Приложение само выбирает файлы и решает, нужно ли предлагать результат для скачивания.
 
 ```js
 import { createWorkspace, parseRecipe } from 'datelier/sdk'
 
-// Файлы выбраны пользователем. Пути заданы хостом и совпадают с путями рецепта.
 export async function buildSelection(selected, savedRecipe) {
   const files = await Promise.all(selected.map(async ({ path, file }) => ({
     path, bytes: new Uint8Array(await file.arrayBuffer()),
@@ -47,42 +124,13 @@ export async function buildSelection(selected, savedRecipe) {
   const workspace = createWorkspace(files)
   const recipe = parseRecipe(savedRecipe)
   const report = await workspace.preview(recipe, { requirePinned: true })
-  if (!report.ok) return { report, outputs: [] }
+  if (!report.ok || report.diagnostics.some(d => d.severity === 'warning')) {
+    return { report, outputs: [] }
+  }
   return workspace.build(recipe, { mode: 'atomic', requirePinned: true })
 }
 ```
 
-Проверено в изолированном Chrome через Playwright: автономный ESM без приложения, реальный DAT, preflight, перенос рецепта через JSON, сборка и открытие результата. Тест перехватывает все запросы локально и разрешает только пустую страницу, модуль и фикстуру. Это проверка браузерного SDK, а не работающего адаптера внутри ProAtHome. Выбор файлов, подтверждение изменений, хранение рецептов и выдача буферов остаются задачей хоста. Другие браузеры и запуск внутри ProAtHome отдельно не проверялись.
+В этом примере приложение останавливается и при предупреждении: сначала покажите пользователю, какие файлы изменились. Сам SDK позволяет собрать файлы с предупреждением.
 
-## Вход и выборка
-
-- `createWorkspace([{path,bytes,profile?}])` копирует байты, включая Node Buffer. Относительные пути с `/` сохраняют регистр; абсолютные пути, неоднозначные имена и дубли без учёта регистра отвергаются. Для переименованного DAT можно явно задать профиль; конфликт с известным именем отклоняется. Только физический GamekitData413, не JSON/TSV, открытый DAT или другие контейнеры.
-- `listSchemas()`, `getSchema(profile)` и `doc.schema` дают имена и типы полей, ключи, фиксированное число строк и возможность изменения размера. `doc` также содержит `profile`, `sha256`, `rowCount`, `container` и фактический `crcProfile` (включая вариант Lineage2Ver413 внутри GamekitData413).
-- `doc.select(where?, {offset?,limit?}?)` возвращает отдельные копии строк. Условия объединены через И, без приведения типов. Для чтения можно опустить фильтр. Номер строки и виртуальные ordinal/occurrence не используются как селектор. У SkillName ключ `id + level`, у SkillGrp — `skill_id + skill_level`.
-- Значения — физические данные: для ASCF объект `{text,mode:'a'|'u',terminated:boolean}`, для FLOAT32 — `{bits:uint32}`, для списков и кортежей — массивы. У ID/ASCF поля `id,text,mode,terminated` расположены на одном уровне. Меняя кодировку или зависимые поля, передайте согласованные значения явно. Скрытые поля других версий SystemMsg недоступны.
-
-## Рецепт и совместимость
-
-`Recipe` v1 содержит массив `operations` с уникальными строковыми `id`. Каждая задаёт `file`, `kind` и при необходимости `enabled` (по умолчанию true).
-
-| kind | Поля | Условие |
-| --- | --- | --- |
-| update | where, values | Одно совпадение, меняются только переданные неключевые поля |
-| delete | where | Одно совпадение в таблице с canResize |
-| add | values | Полная строка с новым физическим ключом в таблице с canResize |
-
-Селектор и набор изменений не могут быть пустыми. Все цели ищутся в исходном снимке, а не в промежуточных правках. Два действия над одной строкой конфликтуют: объедините поля в одном update. Добавления идут в конец в порядке рецепта.
-
-- `preflight(recipe)` возвращает `{report,pinned}`. Исходный рецепт не мутирует. Успешные активные операции валидного файла получают `expected` с путём, видом операции, SHA-256 исходника, профилем, селектором и полной строкой до изменения (для add — отсутствие записи). Отключённые операции сохраняются, но не открывают DAT и не получают привязку.
-- После обновления клиента создайте новое рабочее пространство и вызовите `preview(savedRecipe,{requirePinned:true})`. Изменившиеся байты при прежней цели дают предупреждение SOURCE_CHANGED. Исчезновение, неоднозначность, смена цели или появление добавляемой строки блокируют файл. Старая привязка никогда не заменяется автоматически: после проверки создайте операцию заново без expected и явно вызовите preflight.
-- `preview` возвращает отчёт без экспорта. `report.changes` — рассчитанные изменения с `file,operation,before,after,fields`, а не подтверждение записи. `compare(beforePath,afterPath)` отдельно сравнивает два входных документа одной схемы по ключам. Перестановка строк сама по себе не считается изменением полей. Для виртуальных ключей сравнение документов отклоняется вместо привязки по позиции.
-
-## Сборка
-
-`build(recipe,{mode,requirePinned})` возвращает `{report,outputs:[{path,bytes}]}`. Режим atomic по умолчанию: если любой активный файл не прошёл проверку, outputs пуст. В independent ошибка блокирует весь файл, остальные собираются. `for await (const part of workspace.buildEach(recipe,{requirePinned:true}))` выдаёт независимые результаты в порядке файлов. При обработке сохранённых рецептов включайте requirePinned: новые и повторно включённые операции без привязки потребуют проверки.
-
-Каждая сборка начинается с исходных байтов. Экспорт проверяется повторным открытием, сверкой профиля, варианта CRC, количества, порядка и значений всех строк. `roundTrip(path)` принудительно пересобирает без изменений и выполняет ту же проверку. Атомарность касается возврата буферов, не установки на диск или проверки в игре.
-
-`report.ok` означает отсутствие ошибок. `diagnostics` содержат `code,stage,file,operation,severity,message`; неприменимые file/operation равны null. Ошибки контракта (неверный путь, некорректный JSON или структура рецепта), отдельного open/select/compare/roundTrip выбрасываются: проверьте `isSdkError(error)` и читайте `error.diagnostic`.
-
-Проверки в репозитории: `npm run check` (включая изолированную установку архива, тест типов без DOM и Playwright), `npm run verify:sdk` (полная проверка оригиналов в памяти).
+[Установка и проверка архива](https://github.com/Dushnyj/DATelier/blob/main/docs/releases.md) · [Исходный контракт TypeScript](https://github.com/Dushnyj/DATelier/blob/main/src/sdk.ts) · [Пример интеграции в ProAtHome](https://github.com/Dushnyj/ProAtHome/blob/main/docs/sdk.md)
